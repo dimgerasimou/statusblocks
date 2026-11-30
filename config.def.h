@@ -448,7 +448,7 @@ static const struct PowerProfileState power_profile_states[] = {
  * said so. Auto hands control back to the adapter and drops any manual
  * override.
  */
-static const char *const args_profile_auto[]     = {"sudo", "-n", "powerprofile", "--auto", NULL};
+static const char *const args_profile_auto[]     = {"sudo", "-n", "powerprofile", "--reset", NULL};
 static const char *const args_profile_battery[]  = {"sudo", "-n", "powerprofile", "--profile", "battery",  NULL};
 static const char *const args_profile_balanced[] = {"sudo", "-n", "powerprofile", "--profile", "balanced", NULL};
 static const char *const args_profile_docked[]   = {"sudo", "-n", "powerprofile", "--profile", "docked",   NULL};
