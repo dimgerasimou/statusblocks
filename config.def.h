@@ -432,7 +432,6 @@ static const struct PowerProfileState power_profile_states[] = {
 	{ "Unknown",  ""         },
 	{ "Battery",  "battery"  },
 	{ "Balanced", "balanced" },
-	{ "Docked",   "docked"   },
 	{ "Gaming",   "gaming"   },
 	{ "Saver",    "saver"    },
 };
@@ -451,7 +450,6 @@ static const struct PowerProfileState power_profile_states[] = {
 static const char *const args_profile_auto[]     = {"sudo", "-n", "powerprofile", "--reset", NULL};
 static const char *const args_profile_battery[]  = {"sudo", "-n", "powerprofile", "--profile", "battery",  NULL};
 static const char *const args_profile_balanced[] = {"sudo", "-n", "powerprofile", "--profile", "balanced", NULL};
-static const char *const args_profile_docked[]   = {"sudo", "-n", "powerprofile", "--profile", "docked",   NULL};
 static const char *const args_profile_gaming[]   = {"sudo", "-n", "powerprofile", "--profile", "gaming",   NULL};
 static const char *const args_profile_saver[]    = {"sudo", "-n", "powerprofile", "--profile", "saver",    NULL};
 
@@ -460,7 +458,6 @@ static const struct PowerProfileMode power_profile_modes[] = {
 	{ "Auto",     args_profile_auto     },
 	{ "Battery",  args_profile_battery  },
 	{ "Balanced", args_profile_balanced },
-	{ "Docked",   args_profile_docked   },
 	{ "Gaming",   args_profile_gaming   },
 	{ "Saver",    args_profile_saver    },
 };
