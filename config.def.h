@@ -422,11 +422,10 @@ struct PowerProfileMode {
 	const char *const *argv;
 };
 
-/* Prints "ac: yes  profile: ac  override: none" on its first line, and
- * needs no privileges. "profile" is the one applied last, which is the
- * effective one: under `--auto` it follows the AC adapter. */
-static const char power_profile_status_cmd[] = "powerprofile --status";
-static const char power_profile_state_key[]  = "profile: ";
+/* key=value lines, needing no privileges. "profile" is the one applied
+ * last, which is the effective one. */
+static const char power_profile_status_cmd[] = "powerprofile status --porcelain";
+static const char power_profile_state_key[]  = "profile=";
 
 static const struct PowerProfileState power_profile_states[] = {
 	{ "Unknown",  ""         },
@@ -442,16 +441,14 @@ static const struct PowerProfileState power_profile_states[] = {
  * powerprofile repository has all of them. Modes for profiles you do not
  * define in /etc/powerprofile.conf can simply be deleted.
  *
- * "battery" and "balanced" are the on_battery and on_ac profiles of
- * conf/powerprofile.conf: applying one by name forces it as if the adapter
- * said so. Auto hands control back to the adapter and drops any manual
- * override.
+ * Naming a profile, "battery" and "balanced" included, is a choice for the
+ * current power source that hooks do not override. Auto drops it.
  */
-static const char *const args_profile_auto[]     = {"sudo", "-n", "powerprofile", "--reset", NULL};
-static const char *const args_profile_battery[]  = {"sudo", "-n", "powerprofile", "--profile", "battery",  NULL};
-static const char *const args_profile_balanced[] = {"sudo", "-n", "powerprofile", "--profile", "balanced", NULL};
-static const char *const args_profile_gaming[]   = {"sudo", "-n", "powerprofile", "--profile", "gaming",   NULL};
-static const char *const args_profile_saver[]    = {"sudo", "-n", "powerprofile", "--profile", "saver",    NULL};
+static const char *const args_profile_auto[]     = {"sudo", "-n", "powerprofile", "reset", NULL};
+static const char *const args_profile_battery[]  = {"sudo", "-n", "powerprofile", "set", "battery",  NULL};
+static const char *const args_profile_balanced[] = {"sudo", "-n", "powerprofile", "set", "balanced", NULL};
+static const char *const args_profile_gaming[]   = {"sudo", "-n", "powerprofile", "set", "gaming",   NULL};
+static const char *const args_profile_saver[]    = {"sudo", "-n", "powerprofile", "set", "saver",    NULL};
 
 static const struct PowerProfileMode power_profile_modes[] = {
 	{ "Unknown",  NULL                  },
