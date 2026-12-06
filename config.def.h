@@ -55,7 +55,8 @@ static const char term_title_opt[] = "-t";
  * powerprofile, used by the battery and power blocks. Separate from the
  * GPU switch above.
  * Comment out POWERPROFILE to build without it.
- * Requires: powerprofile, and passwordless sudo for the modes below. */
+ * Requires: powerprofile, with powerprofile.socket enabled and you in its
+ * group (wheel by default). */
 
 #define POWERPROFILE
 
@@ -436,19 +437,18 @@ static const struct PowerProfileState power_profile_states[] = {
 };
 
 /*
- * sudo matches these argument lists exactly, so each mode needs a line of
- * its own in /etc/sudoers.d/powerprofile; conf/powerprofile.sudoers in the
- * powerprofile repository has all of them. Modes for profiles you do not
- * define in /etc/powerprofile.conf can simply be deleted.
+ * Changes go through powerprofile.socket, so any profile in
+ * /etc/powerprofile.conf works without further setup. Modes for profiles
+ * you do not define can simply be deleted.
  *
  * Naming a profile, "battery" and "balanced" included, is a choice for the
  * current power source that hooks do not override. Auto drops it.
  */
-static const char *const args_profile_auto[]     = {"sudo", "-n", "powerprofile", "reset", NULL};
-static const char *const args_profile_battery[]  = {"sudo", "-n", "powerprofile", "set", "battery",  NULL};
-static const char *const args_profile_balanced[] = {"sudo", "-n", "powerprofile", "set", "balanced", NULL};
-static const char *const args_profile_gaming[]   = {"sudo", "-n", "powerprofile", "set", "gaming",   NULL};
-static const char *const args_profile_saver[]    = {"sudo", "-n", "powerprofile", "set", "saver",    NULL};
+static const char *const args_profile_auto[]     = {"powerprofile", "reset", NULL};
+static const char *const args_profile_battery[]  = {"powerprofile", "set", "battery",  NULL};
+static const char *const args_profile_balanced[] = {"powerprofile", "set", "balanced", NULL};
+static const char *const args_profile_gaming[]   = {"powerprofile", "set", "gaming",   NULL};
+static const char *const args_profile_saver[]    = {"powerprofile", "set", "saver",    NULL};
 
 static const struct PowerProfileMode power_profile_modes[] = {
 	{ "Unknown",  NULL                  },
