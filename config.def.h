@@ -43,10 +43,10 @@ static const char term_title_opt[] = "-t";
 
 /* Available backends. */
 #define GPU_PROFILE_OPTIMUS_MANAGER 1
-#define GPU_PROFILE_XGPUPROFILE     2
+#define GPU_PROFILE_GPUPROFILE      2
 
 /* Which one to build against. */
-#define GPU_PROFILE_BACKEND GPU_PROFILE_XGPUPROFILE
+#define GPU_PROFILE_BACKEND GPU_PROFILE_GPUPROFILE
 
 /* ============================================================
  * SYSTEM POWER PROFILE
@@ -368,27 +368,25 @@ static const struct GpuProfileMode gpu_profile_modes[] = {
 	{ "Discrete",   args_gpu_discrete   },
 };
 
-#elif GPU_PROFILE_BACKEND == GPU_PROFILE_XGPUPROFILE
+#elif GPU_PROFILE_BACKEND == GPU_PROFILE_GPUPROFILE
 
-static const char gpu_profile_status_cmd[] = "xgpuprofile --status";
+static const char gpu_profile_status_cmd[] = "gpuprofile status --porcelain";
 
-/* "Running" is the layout this session actually started with. The "Mode"
- * line is the saved setting, which under `auto` does not say which GPU
- * ended up driving the display. */
-static const char gpu_profile_state_key[] = "Running";
+/* "running" is the GPU this session actually started on. "mode" is the
+ * saved setting, which under `auto` does not say which GPU ended up
+ * driving the display. */
+static const char gpu_profile_state_key[] = "running=";
 
-/* "integrated GPU (hybrid)" contains both words, so the discrete entry is
- * matched first and the hybrid entry keys off "integrated". */
 static const struct GpuProfileState gpu_profile_states[] = {
-	{ "Unknown",  ""           },
-	{ "Discrete", "discrete"   },
-	{ "Hybrid",   "integrated" },
+	{ "Unknown",  ""       },
+	{ "Discrete", "dgpu"   },
+	{ "Hybrid",   "hybrid" },
 };
 
-/* --once applies to the next session only and leaves the saved
- * configuration alone, which is what a menu pick should do. */
-static const char *const args_gpu_hybrid[]   = {"sudo", "-n", "xgpuprofile", "--once", "hybrid", NULL};
-static const char *const args_gpu_discrete[] = {"sudo", "-n", "xgpuprofile", "--once", "dgpu",   NULL};
+/* once applies from the next session until a refresh or reboot, and leaves
+ * the saved configuration alone, which is what a menu pick should do. */
+static const char *const args_gpu_hybrid[]   = {"sudo", "-n", "gpuprofile", "once", "hybrid", NULL};
+static const char *const args_gpu_discrete[] = {"sudo", "-n", "gpuprofile", "once", "dgpu",   NULL};
 
 static const struct GpuProfileMode gpu_profile_modes[] = {
 	{ "Unknown",  NULL              },

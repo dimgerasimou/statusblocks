@@ -98,7 +98,7 @@ Three feature toggles, on by default. Comment them out if you do not have the
 programs:
 
 - `POWERPROFILE` adds [powerprofile](https://github.com/dimgerasimou/powerprofile) to the power menu and the battery notification. Profiles are applied through `powerprofile.socket`, which must be enabled, with you in its group (`wheel` by default)
-- `GPU_PROFILE` adds GPU switching to the power menu and the battery notification; `GPU_PROFILE_BACKEND` picks xgpuprofile or optimus-manager
+- `GPU_PROFILE` adds GPU switching to the power menu and the battery notification; `GPU_PROFILE_BACKEND` picks [gpuprofile](https://github.com/dimgerasimou/gpuprofile) or optimus-manager
 - `CLIPBOARD` adds clipmenu entries to the power menu
 
 ## Package updates
