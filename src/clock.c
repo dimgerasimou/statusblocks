@@ -359,7 +359,10 @@ show(const struct tm *lt)
 	size_t off = 0;
 
 	if (!lt) {
-		emit("tim", "--:--", "--:--");
+		output(&(struct Output){
+			.cls = "tim", .text = "--:--", .alt = "error",
+			.percentage = NO_PERCENT,
+		});
 		return;
 	}
 
@@ -381,7 +384,15 @@ show(const struct tm *lt)
 		snprintf(tip + off, sizeof(tip) - off, "%s<tt>%s\n%s</tt>",
 		         off ? "\n\n" : "", head, body);
 
-	output(&(struct Output){ "tim", rich, alt, tip[0] ? tip : NULL, NO_PERCENT });
+	output(&(struct Output){
+		.cls        = "tim",
+		.text       = markup_escape(esc, sizeof(esc), text),
+		.alt        = "clock",
+		.tooltip    = tip[0] ? tip : NULL,
+		.percentage = NO_PERCENT,
+		.rich       = rich,
+		.plain      = alt,
+	});
 }
 
 /* Seconds in any of the formats need a wake-up every second. */

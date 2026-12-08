@@ -628,7 +628,9 @@ jsonstr(struct Json *j, const char *key, const char *val)
 static void
 jsonline(struct Json *j, const struct Output *o, const int tooltip)
 {
-	char num[32];
+	const char *rich  = o->rich ? o->rich : o->text;
+	const char *plain = o->plain ? o->plain : rich;
+	char        num[32];
 
 	j->n  = 0;
 	j->ok = 1;
@@ -645,6 +647,8 @@ jsonline(struct Json *j, const struct Output *o, const int tooltip)
 		int len = snprintf(num, sizeof(num), ",\"percentage\":%d", o->percentage);
 		jsonraw(j, num, (size_t)len);
 	}
+	jsonstr(j, "rich", rich ? rich : "");
+	jsonstr(j, "plain", plain ? plain : "");
 	jsonraw(j, "}", 1);
 }
 
@@ -675,12 +679,29 @@ output(const struct Output *o)
 	fflush(stdout);
 }
 
-void
-emit(const char *cls, const char *rich, const char *plain)
+char *
+statekey(char *out, const size_t outsz, const char *s)
 {
-	const struct Output o = { cls, rich, plain, NULL, NO_PERCENT };
+	size_t n = 0;
 
-	output(&o);
+	if (!outsz)
+		return out;
+
+	for (; s && *s && n + 1 < outsz; s++) {
+		const char c = *s;
+
+		if (c >= 'A' && c <= 'Z')
+			out[n++] = (char)(c - 'A' + 'a');
+		else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
+			out[n++] = c;
+		else if (n && out[n - 1] != '-')
+			out[n++] = '-';
+	}
+	while (n && out[n - 1] == '-')
+		n--;
+	out[n] = '\0';
+
+	return out;
 }
 
 char *

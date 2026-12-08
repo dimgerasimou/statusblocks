@@ -33,7 +33,15 @@ main(int argc, char *argv[])
 	un.release[strcspn(un.release, "-")] = '\0';
 
 	snprintf(rich, sizeof(rich), "%s %s", icon_kernel, un.release);
-	output(&(struct Output){ "sys_nrm", rich, un.release, tip, NO_PERCENT });
+	output(&(struct Output){
+		.cls        = "sys_nrm",
+		.text       = un.release,
+		.alt        = "kernel",
+		.tooltip    = tip,
+		.percentage = NO_PERCENT,
+		.rich       = rich,
+		.plain      = un.release,
+	});
 
 	return 0;
 }

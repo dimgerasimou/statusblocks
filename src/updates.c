@@ -248,10 +248,15 @@ show(const struct Updates *u)
 {
 	char rich[64] = "";
 	char plain[64] = "";
+	char text[16] = "";
 	char tip[BODY_SIZE] = "";
+	const char *alt = u->primary < 0 || u->secondary < 0 ? "error" : "none";
 
 	if (u->primary > 0 || u->secondary > 0) {
-		int total = u->primary + u->secondary;
+		int total = (u->primary > 0 ? u->primary : 0) + (u->secondary > 0 ? u->secondary : 0);
+
+		alt = "pending";
+		snprintf(text, sizeof(text), "%d", total);
 
 		if (show_update_count) {
 			snprintf(rich, sizeof(rich), "%s %d", icon_updates, total);
@@ -264,7 +269,15 @@ show(const struct Updates *u)
 		details(u, tip, sizeof(tip));
 	}
 
-	output(&(struct Output){ "sys_pkg", rich, plain, tip[0] ? tip : NULL, NO_PERCENT });
+	output(&(struct Output){
+		.cls        = "sys_pkg",
+		.text       = text,
+		.alt        = alt,
+		.tooltip    = tip[0] ? tip : NULL,
+		.percentage = NO_PERCENT,
+		.rich       = rich,
+		.plain      = plain,
+	});
 }
 
 /*

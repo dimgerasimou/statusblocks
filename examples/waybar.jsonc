@@ -4,27 +4,52 @@
 //   "modules-right": ["custom/updates", "custom/internet", "custom/volume",
 //                     "custom/battery", "custom/clock"]
 //
+// Each block prints Waybar's custom-module JSON, the same keys a native
+// module formats from:
+//
+//   text        the value alone, no icon: "87%", an SSID, "12"   {} or {text}
+//   alt         a stable state key, e.g. muted, charging, wifi    {alt}
+//   percentage  volume, charge, wifi signal, memory in use        {percentage}
+//   class       the colour class, also a CSS class on the module
+//
+// so icons, their order and their size are set here, not in config.h.
+// "format-icons" works as in the native modules: keyed by alt, with
+// "default" for the rest, and an array is indexed by percentage (n icons
+// split 0..100 evenly). {icon} in "format" or "tooltip-format" is the
+// chosen icon. The glyphs below are the config.h defaults.
+//
+// Icon size: wrap {icon} in Pango markup, e.g.
+//   "format": "<span size='16pt'>{icon}</span> {}"
+// or style it in CSS by giving the module a font in style.css.
+//
+// The extra "rich" and "plain" keys are the finished icon and ASCII text
+// for dwmasyncblocks; Waybar ignores them.
+//
 // Persistent blocks (BLOCK_PERSIST=1) stay running and print a line on
 // every change, so they need no interval or signal. Waybar restarts one
 // that exits after restart-interval seconds. Clicks call the block's
 // actions directly; `<block> help` lists them.
 //
-// "format": "{}" shows the icon form, "{alt}" the ASCII one. Colour by
-// class in style.css, e.g.
+// Don't set "escape": text and tooltips are already Pango-safe (the blocks
+// escape SSIDs and other user text). Colour by class in style.css, e.g.
 //
 //   #custom-volume.vol_mut,
 //   #custom-battery.bat_crt,
 //   #custom-internet.net_err  { color: #f38ba8; }
 //   #custom-battery.bat_low   { color: #f9e2af; }
 //   #custom-updates.sys_pkg   { color: #89b4fa; }
-//
-// The calendar tooltip uses <tt> for its columns, so it needs no extra
-// font setting.
 {
+	// alt: unmuted, muted, none (no sink).
 	"custom/volume": {
 		"exec": "BLOCK_PERSIST=1 ~/.local/bin/statusblocks/volume",
 		"return-type": "json",
 		"restart-interval": 5,
+		"format": "{icon} {}",
+		"format-icons": {
+			"muted": "",
+			"none": "",
+			"default": ["", "", ""]
+		},
 		"on-click": "~/.local/bin/statusblocks/volume info",
 		"on-click-middle": "~/.local/bin/statusblocks/volume mute-mic",
 		"on-click-right": "~/.local/bin/statusblocks/volume mute",
@@ -32,58 +57,104 @@
 		"on-scroll-down": "~/.local/bin/statusblocks/volume down"
 	},
 
+	// alt: wifi, ethernet, disconnected, error. text is the SSID or the
+	// connection's name; percentage the wifi signal. "{icon}" alone
+	// shows only the icon, as in dwm.
 	"custom/internet": {
 		"exec": "BLOCK_PERSIST=1 ~/.local/bin/statusblocks/internet",
 		"return-type": "json",
 		"restart-interval": 5,
+		"format": "{icon}",
+		"format-icons": {
+			"wifi": ["󰤯", "󰤟", "󰤢", "󰤥", "󰤨"],
+			"ethernet": "",
+			"disconnected": "󰤮",
+			"error": "󰤫"
+		},
 		"on-click": "~/.local/bin/statusblocks/internet info",
 		"on-click-right": "~/.local/bin/statusblocks/internet tui"
 	},
 
+	// alt: the kernel's status, lowercased: discharging, charging, full,
+	// not-charging, unknown; none without a battery. text is "87%".
 	"custom/battery": {
 		"exec": "BLOCK_PERSIST=1 ~/.local/bin/statusblocks/battery",
 		"return-type": "json",
 		"restart-interval": 5,
+		"format": "{icon}",
+		"format-icons": {
+			"charging": "",
+			"none": "",
+			"default": ["", "", "", "", ""]
+		},
 		"on-click": "~/.local/bin/statusblocks/battery info"
 	},
 
+	// alt: pending, none, error. text is the count, "" when there are none.
 	"custom/updates": {
 		"exec": "BLOCK_PERSIST=1 ~/.local/bin/statusblocks/updates",
 		"return-type": "json",
 		"restart-interval": 30,
+		"format": "{icon} {}",
+		"format-icons": "󰏖",
+		"hide-empty-text": true,
 		"on-click": "~/.local/bin/statusblocks/updates info",
 		"on-click-right": "~/.local/bin/statusblocks/updates upgrade"
 	},
 
+	// alt: on, off, none (no adapter). text is empty.
 	"custom/bluetooth": {
 		"exec": "BLOCK_PERSIST=1 ~/.local/bin/statusblocks/bluetooth",
 		"return-type": "json",
 		"restart-interval": 5,
+		"format": "{icon}",
+		"format-icons": {
+			"on": "󰂯",
+			"default": "󰂲"
+		},
 		"on-click": "~/.local/bin/statusblocks/bluetooth tui",
 		"on-click-middle": "~/.local/bin/statusblocks/bluetooth toggle"
 	},
 
-	// Or use Waybar's own hyprland/language module instead.
+	// Or use Waybar's own hyprland/language module instead. text is the
+	// layout code ("us") and alt the same as a key, so format-icons can
+	// map layouts to anything, e.g. {"us": "EN", "gr": "EL"} with "{icon}".
 	"custom/keyboard": {
 		"exec": "BLOCK_PERSIST=1 ~/.local/bin/statusblocks/keyboard",
 		"return-type": "json",
 		"restart-interval": 5,
+		"format": "{icon} {}",
+		"format-icons": "",
 		"on-click": "~/.local/bin/statusblocks/keyboard next"
 	},
 
-	// Or use Waybar's own clock module instead.
+	// Or use Waybar's own clock module instead. text is clock_format.
 	"custom/clock": {
 		"exec": "BLOCK_PERSIST=1 ~/.local/bin/statusblocks/clock",
 		"return-type": "json",
 		"restart-interval": 5,
+		"format": "{icon} {}",
+		"format-icons": "",
 		"on-click": "~/.local/bin/statusblocks/clock calendar"
 	},
 
-	// memory does not run persistently: poll it.
+	// memory does not run persistently: poll it. text is "3.4GiB",
+	// percentage the share in use.
 	"custom/memory": {
 		"exec": "~/.local/bin/statusblocks/memory",
 		"return-type": "json",
 		"interval": 10,
+		"format": "{icon} {}",
+		"format-icons": "",
 		"on-click-right": "~/.local/bin/statusblocks/memory task-manager"
+	},
+
+	// A button: text is empty, the icon is all there is.
+	"custom/power": {
+		"exec": "~/.local/bin/statusblocks/power",
+		"return-type": "json",
+		"format": "{icon}",
+		"format-icons": "",
+		"on-click": "~/.local/bin/statusblocks/power menu"
 	}
 }

@@ -75,11 +75,18 @@ show_layout(const char *code, const char *name)
 {
 	char rich[64];
 	char tip[256];
+	char alt[64];
 
 	snprintf(rich, sizeof(rich), "%s %s", icon_keyboard, code);
-	output(&(struct Output){ "kbd", rich, code,
-	                         name && *name ? markup_escape(tip, sizeof(tip), name) : NULL,
-	                         NO_PERCENT });
+	output(&(struct Output){
+		.cls        = "kbd",
+		.text       = code,
+		.alt        = *statekey(alt, sizeof(alt), code) ? alt : "unknown",
+		.tooltip    = name && *name ? markup_escape(tip, sizeof(tip), name) : NULL,
+		.percentage = NO_PERCENT,
+		.rich       = rich,
+		.plain      = code,
+	});
 }
 
 /* Placeholder for when no backend can tell the layout. */

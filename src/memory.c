@@ -125,7 +125,15 @@ main(int argc, char *argv[])
 	}
 
 	snprintf(rich, sizeof(rich), "%s %s", icon_memory, text);
-	output(&(struct Output){ "mem", rich, text, tip[0] ? tip : NULL, pct });
+	output(&(struct Output){
+		.cls        = "mem",
+		.text       = text,
+		.alt        = pct < 0 ? "error" : "memory",
+		.tooltip    = tip[0] ? tip : NULL,
+		.percentage = pct < 0 ? 0 : pct,
+		.rich       = rich,
+		.plain      = text,
+	});
 
 	return 0;
 }

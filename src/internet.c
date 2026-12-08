@@ -16,6 +16,18 @@
 #include "config.h"
 
 
+/* State key per icon index, for Waybar's "format-icons". */
+static const char *const alts[] = {
+	"disconnected",
+	"ethernet",
+	"wifi",
+	"wifi",
+	"wifi",
+	"wifi",
+	"wifi",
+	"error"
+};
+
 /* Colour per icon index, parallel to icons_internet in config.h. */
 static const char *const icon_colors[] = {
 	"net_err",
@@ -31,6 +43,7 @@ static const char *const icon_colors[] = {
 
 static unsigned int getactive(NMClient *c, NMDeviceWifi **wdev, NMAccessPoint **wap);
 static void nminit(NMClient **c);
+static char *connname(NMClient *c, NMAccessPoint *ap, char *out, const size_t outsz);
 static GString *summary(NMClient *c, const int markup);
 static void togglewifi(NMClient *client);
 
@@ -195,6 +208,37 @@ firstaddr(NMIPConfig *cfg)
 }
 
 /*
+ * Copies the name of the primary connection into 'out': the SSID for
+ * Wi-Fi ('ap', from getactive()), else the connection's name; "" when
+ * there is none. Returns 'out'.
+ */
+static char *
+connname(NMClient *c, NMAccessPoint *ap, char *out, const size_t outsz)
+{
+	NMActiveConnection *ac = c ? nm_client_get_primary_connection(c) : NULL;
+	const char         *id = NULL;
+	char               *ssid = NULL;
+
+	out[0] = '\0';
+	if (!ac)
+		return out;
+
+	if (ap) {
+		GBytes *raw = nm_access_point_get_ssid(ap);
+
+		if (raw)
+			ssid = nm_utils_ssid_to_utf8(g_bytes_get_data(raw, NULL),
+			                             g_bytes_get_size(raw));
+	}
+
+	id = ssid && *ssid ? ssid : nm_active_connection_get_id(ac);
+	snprintf(out, outsz, "%s", id && *id ? id : "Connected");
+	g_free(ssid);
+
+	return out;
+}
+
+/*
  * The primary connection in a few lines: its name, for Wi-Fi the signal
  * and band, and its IPv4 address. 'markup' escapes the names for Pango.
  * Free with g_string_free().
@@ -205,8 +249,8 @@ summary(NMClient *c, const int markup)
 	NMActiveConnection *ac;
 	NMAccessPoint      *ap = NULL;
 	GString            *str = g_string_new("");
-	const char         *id, *ip4;
-	char               *ssid = NULL;
+	const char         *ip4;
+	char                id[256];
 	char                esc[256];
 
 	if (!c) {
@@ -220,20 +264,8 @@ summary(NMClient *c, const int markup)
 	}
 
 	getactive(c, NULL, &ap);
-
-	if (ap) {
-		GBytes *raw = nm_access_point_get_ssid(ap);
-
-		if (raw)
-			ssid = nm_utils_ssid_to_utf8(g_bytes_get_data(raw, NULL),
-			                             g_bytes_get_size(raw));
-	}
-
-	id = ssid && *ssid ? ssid : nm_active_connection_get_id(ac);
-	if (!id || !*id)
-		id = "Connected";
+	connname(c, ap, id, sizeof(id));
 	g_string_append(str, markup ? markup_escape(esc, sizeof(esc), id) : id);
-	g_free(ssid);
 
 	if (ap) {
 		guint32 mhz = nm_access_point_get_frequency(ap);
@@ -267,10 +299,18 @@ show(NMClient *c)
 	NMAccessPoint *ap    = NULL;
 	unsigned int   state = c ? clampstate(getactive(c, NULL, &ap)) : 7;
 	GString       *tip   = summary(c, 1);
+	char           name[256];
+	char           text[256];
 
+	connname(c, ap, name, sizeof(name));
 	output(&(struct Output){
-		icon_colors[state], icons_internet[state], ascii_internet[state],
-		tip->str, ap ? (int)nm_access_point_get_strength(ap) : NO_PERCENT,
+		.cls        = icon_colors[state],
+		.text       = markup_escape(text, sizeof(text), name),
+		.alt        = state < LEN(alts) ? alts[state] : "error",
+		.tooltip    = tip->str,
+		.percentage = ap ? (int)nm_access_point_get_strength(ap) : 0,
+		.rich       = icons_internet[state],
+		.plain      = ascii_internet[state],
 	});
 
 	g_string_free(tip, TRUE);

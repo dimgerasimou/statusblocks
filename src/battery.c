@@ -286,6 +286,8 @@ show(struct Status *s, const int quiet)
 	static char base[PATH_MAX];
 	static char st[64];
 	char        text[16];
+	char        plain[16];
+	char        alt[64];
 	char        tip[BODY_SIZE];
 	size_t      i;
 
@@ -296,7 +298,11 @@ show(struct Status *s, const int quiet)
 		 */
 		s->st = NULL;
 		if (!quiet)
-			emit(icon_colors[0], icons_battery[0], ascii_bat_none);
+			output(&(struct Output){
+				.cls = icon_colors[0], .text = "", .alt = "none",
+				.tooltip = "No battery", .percentage = 0,
+				.rich = icons_battery[0], .plain = ascii_bat_none,
+			});
 		return;
 	}
 
@@ -314,9 +320,18 @@ show(struct Status *s, const int quiet)
 	if (i >= LEN(icons_battery))
 		i = 0;
 
-	ascii_format(text, sizeof(text), s->cap, s->charging);
+	snprintf(text, sizeof(text), "%u%%", s->cap);
+	ascii_format(plain, sizeof(plain), s->cap, s->charging);
 	details(s, tip, sizeof(tip));
-	output(&(struct Output){ icon_colors[i], icons_battery[i], text, tip, (int)s->cap });
+	output(&(struct Output){
+		.cls        = icon_colors[i],
+		.text       = text,
+		.alt        = statekey(alt, sizeof(alt), st),
+		.tooltip    = tip,
+		.percentage = (int)s->cap,
+		.rich       = icons_battery[i],
+		.plain      = plain,
+	});
 }
 
 /* Kernel uevents on the netlink socket; only power_supply ones matter. */

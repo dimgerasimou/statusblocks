@@ -72,14 +72,27 @@ void runaction(const struct Action *act, void *ctx, const int argc, char **argv)
 #define NO_PERCENT (-1)
 
 /*
- * One status update, printed as a line of Waybar's custom-module JSON:
+ * One status update, printed as a line of JSON that is both a Waybar
+ * custom module and dwmasyncblocks input:
  *
- *   {"text":"..","alt":"..","class":"..","tooltip":"..","percentage":N}
+ *   {"text":"87%","alt":"discharging","class":"bat_nrm","tooltip":"..",
+ *    "percentage":87,"rich":"<glyph>","plain":"B:87%"}
  *
- * 'text' is the icon form and 'alt' the plain-ASCII one; dwmasyncblocks
- * picks between them, and in Waybar "format": "{alt}" shows the ASCII one.
- * 'tooltip' is Pango markup: pass user-supplied text such as an SSID
- * through markup_escape() first. NULL fields and NO_PERCENT are left out.
+ * Waybar reads the first five keys and ignores the rest. 'text' is the
+ * bare value with no icon ({} or {text} in "format"), 'alt' a stable
+ * state key such as "muted" or "charging" that "format-icons" can be
+ * keyed by ({alt}, {icon}), and 'percentage' what an array in
+ * "format-icons" picks its entry by. The icons and the layout around
+ * the value are then the bar's business.
+ *
+ * 'rich' and 'plain' are the block's own icon and ASCII forms for bars
+ * that take finished text: dwmasyncblocks shows one of them, depending
+ * on the block's icon mode. 'rich' falls back to 'text', 'plain' to
+ * 'rich'. 'cls' is the colour class (and a CSS class in Waybar).
+ *
+ * 'text' and 'tooltip' are Pango markup in Waybar: pass user-supplied
+ * text such as an SSID through markup_escape() first. NULL fields and
+ * NO_PERCENT are left out.
  */
 struct Output {
 	const char *cls;
@@ -87,17 +100,24 @@ struct Output {
 	const char *alt;
 	const char *tooltip;
 	int         percentage;
+	const char *rich;
+	const char *plain;
 };
 
 /*
  * Prints 'o' as one JSON line and flushes. A line identical to the
  * previous one is not printed again, so persistent blocks may call this
- * on every event.
+ * on every event. Use designated initialisers, and set .percentage to
+ * NO_PERCENT when there is none: a zero-initialised field means 0%.
  */
 void output(const struct Output *o);
 
-/* output() with only a class and the two text forms. */
-void emit(const char *cls, const char *rich, const char *plain);
+/*
+ * Copies 's' into 'out' as a lowercase state key for 'alt': ASCII
+ * letters and digits are kept, anything else becomes '-' ("Not
+ * charging" -> "not-charging"). Truncates to fit. Returns 'out'.
+ */
+char *statekey(char *out, const size_t outsz, const char *s);
 
 /*
  * Copies 's' into 'out' with &, <, > and quotes escaped for Pango markup.

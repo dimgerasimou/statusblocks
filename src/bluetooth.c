@@ -215,8 +215,17 @@ show(int state)
 
 	const int on = state > 0;
 
-	output(&(struct Output){ "bt", icons_bluetooth[on], ascii_bluetooth[on],
-	                         tips[state < 0 ? 0 : on + 1], NO_PERCENT });
+	static const char *const alts[] = { "none", "off", "on" };
+
+	output(&(struct Output){
+		.cls        = "bt",
+		.text       = "",
+		.alt        = alts[state < 0 ? 0 : on + 1],
+		.tooltip    = tips[state < 0 ? 0 : on + 1],
+		.percentage = NO_PERCENT,
+		.rich       = icons_bluetooth[on],
+		.plain      = ascii_bluetooth[on],
+	});
 }
 
 /*

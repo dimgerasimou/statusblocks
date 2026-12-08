@@ -3,10 +3,10 @@
 A set of small programs, each printing one part of a status line, for
 [dwmasyncblocks](https://github.com/dimgerasimou/dwmasyncblocks) and
 [Waybar](https://github.com/Alexays/Waybar). Each block prints a line of
-Waybar's custom-module JSON with its text in both an icon and a plain-ASCII
-form, a colour class, a tooltip and, where it means something, a
-percentage. The bar picks a form and colours it, so the blocks know nothing
-about the bar.
+Waybar's custom-module JSON: the bare value, a state key and a percentage
+for Waybar to format with its own `format` and `format-icons`, a colour
+class and a tooltip, plus the block's finished icon and ASCII text for
+dwmasyncblocks. The blocks know nothing about the bar.
 
 Everything a block can do on a click is also a subcommand, e.g.
 `volume mute` or `internet toggle-wifi`, for Waybar's `on-click`, a
@@ -73,15 +73,35 @@ matching Waybar modules.
 ## Output, colours and icons
 
 Each block prints one line of JSON, the format of Waybar's custom modules
-with `"return-type": "json"`:
+with `"return-type": "json"`, plus two keys Waybar ignores:
 
 ```json
-{"text":"<glyph>","alt":"B:87%","class":"bat_nrm","tooltip":"Capacity: 87%\n...","percentage":87}
+{"text":"87%","alt":"discharging","class":"bat_nrm","tooltip":"Capacity: 87%\n...","percentage":87,"rich":"<glyph>","plain":"B:87%"}
 ```
 
-`text` is the icon form, `alt` the ASCII one, and `class` the colour class.
-`tooltip` is Pango markup and `percentage` is left out where it means
-nothing.
+| Key | Holds | In Waybar |
+|---|---|---|
+| `text` | the value alone, no icon | `{}`, `{text}` |
+| `alt` | a stable state key | `{alt}`, picks the `format-icons` entry |
+| `percentage` | volume, charge, wifi signal, memory in use | `{percentage}`, indexes a `format-icons` array |
+| `class` | the colour class | a CSS class on the module |
+| `tooltip` | Pango markup | the tooltip, `{tooltip}` in `tooltip-format` |
+| `rich`, `plain` | the finished icon and ASCII forms | ignored; dwmasyncblocks shows one |
+
+What each block puts in them:
+
+| Block | `text` | `alt` | `percentage` |
+|---|---|---|---|
+| `volume` | `45%` | `unmuted` `muted` `none` | volume |
+| `battery` | `87%` | `discharging` `charging` `full` `not-charging` `unknown` `none` | charge |
+| `internet` | SSID or connection name | `wifi` `ethernet` `disconnected` `error` | wifi signal |
+| `bluetooth` | — | `on` `off` `none` | — |
+| `updates` | count, empty when none | `pending` `none` `error` | — |
+| `keyboard` | layout code | the layout code as a key, `unknown` | — |
+| `clock` | `clock_format` | `clock` | — |
+| `memory` | `3.4GiB` | `memory` `error` | share in use |
+| `kernel` | release | `kernel` | — |
+| `power` | — | `power` | — |
 
 In dwmasyncblocks, colours, the class table and the per-block choice between
 icon and ASCII form live in its `config.h`, and X resources override them at
@@ -92,9 +112,25 @@ statusblocks.clr_bat_crt:   #F38BA8
 statusblocks.icon_battery:  0
 ```
 
-Changes made with `xrdb` show up immediately. In Waybar, `"format": "{}"`
-shows the icon form and `"format": "{alt}"` the ASCII one, and each class
-becomes a CSS class on the module, e.g. `#custom-volume.vol_mut`.
+Changes made with `xrdb` show up immediately; `icons_*` and `ascii_*` in
+`config.h` only shape `rich` and `plain`, so they matter to dwmasyncblocks
+alone.
+
+In Waybar the icons are set in the bar's config, as for a native module:
+
+```jsonc
+"custom/volume": {
+	"exec": "BLOCK_PERSIST=1 ~/.local/bin/statusblocks/volume",
+	"return-type": "json",
+	"format": "<span size='16pt'>{icon}</span> {}",
+	"format-icons": { "muted": "", "default": ["", "", ""] }
+}
+```
+
+`format-icons` is keyed by `alt`, `default` covers the rest, and an array
+is indexed by `percentage`. Each class becomes a CSS class on the module,
+e.g. `#custom-volume.vol_mut`. Leave `escape` off: the blocks escape what
+needs it. `examples/waybar.jsonc` has every block with the default icons.
 
 The `clock` block reads its calendar accent from `BLOCK_CLR_CAL`, which
 dwmasyncblocks exports, and falls back to `cal_clr_fallback` in `config.h`.
@@ -152,9 +188,11 @@ A left click always refreshes, cache or not.
 ## Hacking
 
 Blocks print through `output()` in `utils.h`, which takes a `struct Output`
-(class, text, alt, tooltip, percentage) and takes care of the JSON; `emit()`
-is the short form without a tooltip. Pass anything user-supplied that goes
-into a tooltip, such as an SSID, through `markup_escape()`. Blocks never
+(class, text, alt, tooltip, percentage, rich, plain) and takes care of the
+JSON. Fill it with designated initialisers and set `.percentage` to
+`NO_PERCENT` when there is none. `statekey()` turns a status string into an
+`alt` key. Pass anything user-supplied that goes into `text` or a tooltip,
+such as an SSID, through `markup_escape()`. Blocks never
 abort while drawing: a failure warns on stderr and prints a placeholder,
 because a block that exits silently leaves stale text in the bar. Run a
 block by hand in a terminal to see those warnings, the bar discards them.

@@ -437,6 +437,7 @@ static void
 show(const AudioInfo *a)
 {
 	char          v[16] = "";
+	char          text[16];
 	char          rich[64];
 	char          plain[64];
 	char          tip[1024];
@@ -477,11 +478,19 @@ show(const AudioInfo *a)
 	 * shape; the ASCII tags cannot, so the plain text keeps it. While
 	 * muted, ascii_vol_mute_tag alone already conveys the state.
 	 */
+	snprintf(text, sizeof(text), "%u%%", volume);
 	snprintf(rich, sizeof(rich), "%s %s", ricon, display_type != 1 ? v : "");
 	snprintf(plain, sizeof(plain), "%s%s", picon, mute ? "" : v);
 	details(a, tip, sizeof(tip), 1);
-	output(&(struct Output){ mute ? "vol_mut" : "vol_nrm", rich, plain, tip,
-	                         a[AI_SINK].done == 1 ? (int)volume : NO_PERCENT });
+	output(&(struct Output){
+		.cls        = mute ? "vol_mut" : "vol_nrm",
+		.text       = a[AI_SINK].done == 1 ? text : "",
+		.alt        = a[AI_SINK].done != 1 ? "none" : mute ? "muted" : "unmuted",
+		.tooltip    = tip,
+		.percentage = a[AI_SINK].done == 1 ? (int)volume : 0,
+		.rich       = rich,
+		.plain      = plain,
+	});
 }
 
 static void

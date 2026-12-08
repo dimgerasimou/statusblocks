@@ -339,7 +339,10 @@ main(int argc, char *argv[])
 	}
 
 	runaction(getbutton(actions, LEN(actions)), NULL, argc, argv);
-	emit("pwr", icon_power, ascii_power);
+	output(&(struct Output){
+		.cls = "pwr", .text = "", .alt = "power", .percentage = NO_PERCENT,
+		.rich = icon_power, .plain = ascii_power,
+	});
 
 	return 0;
 }
