@@ -7,8 +7,10 @@
  * HOW THIS FILE IS ORGANISED
  *
  * Colours and the choice between icons and ASCII text are not set here:
- * every block prints both its icon and ASCII form, and dwmblocks picks one
- * and colours it (see its config.h and the statusblocks.* X resources).
+ * every block prints both its icon form ("text") and its ASCII form ("alt"),
+ * and the bar picks one and colours it by "class": dwmasyncblocks through
+ * its config.h and the statusblocks.* X resources, Waybar through "format"
+ * and style.css.
  *
  * Everything before the first "#ifdef" is shared by every block. After
  * that, each block has its own section guarded by a macro that only that
@@ -23,7 +25,8 @@
  * Settings marked "Requires:" name an external program that must be on
  * $PATH, or a script you must supply yourself. Clicking a block whose
  * program is missing does nothing and writes a message to stderr, which
- * dwmblocks discards; run the block by hand in a terminal to see it.
+ * the bar discards; run the action by hand in a terminal to see it, e.g.
+ * "~/.local/bin/statusblocks/internet tui".
  */
 
 /*
@@ -467,6 +470,9 @@ static const struct PowerProfileMode power_profile_modes[] = {
 
 /* Icon shown before the time in icon mode. */
 static const char icon_time[] = "";
+
+/* Tooltip, an strftime(3) format in the user\'s locale. */
+static const char tooltip_time_fmt[] = "%A, %d %B %Y";
 #endif
 
 

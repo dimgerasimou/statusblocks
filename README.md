@@ -1,27 +1,38 @@
 # statusblocks
 
 A set of small programs, each printing one part of a status line, for
-[dwmasyncblocks](https://github.com/dimgerasimou/dwmasyncblocks). Each block
-prints its text in both an icon and a plain-ASCII form; dwmasyncblocks picks one
-and colours it, so the blocks know nothing about the bar.
+[dwmasyncblocks](https://github.com/dimgerasimou/dwmasyncblocks) and
+[Waybar](https://github.com/Alexays/Waybar). Each block prints a line of
+Waybar's custom-module JSON with its text in both an icon and a plain-ASCII
+form, a colour class, a tooltip and, where it means something, a
+percentage. The bar picks a form and colours it, so the blocks know nothing
+about the bar.
 
-They are clickable and configured in a single `config.h`.
+Everything a block can do on a click is also a subcommand, e.g.
+`volume mute` or `internet toggle-wifi`, for Waybar's `on-click`, a
+notification centre's buttons or a keybind. They are configured in a single
+`config.h`.
 
 ## Blocks
 
-| Block | Shows | Clicks | Needs |
-|---|---|---|---|
-| `time` | `HH:MM` | — | — |
-| `date` | day and month | **L** notification calendar, current day marked | — |
-| `battery` | charge level and state | **L** notification with capacity, status, power profile and GPU | — |
-| `memory` | memory in use | **R** task manager | htop |
-| `updates` | pending updates, hidden when there are none | **L** notification with per-source counts · **R** system upgrade | package manager |
-| `kernel` | kernel release | — | — |
-| `volume` | volume, muted state | **L** sink and source info · **M** equalizer · **R** mute · **scroll** volume ±5% | libpulse |
-| `keyboard` | current layout | **L** next layout | — |
-| `bluetooth` | adapter state | **L** TUI · **M** toggle adapter | bluez, bluetuith |
-| `internet` | connection type, wifi strength | **L** MAC, IPv4, gateway, IPv6, SSID, signal · **R** menu: toggle wifi, connect, TUI | NetworkManager, xmenu |
-| `power` | a button | **L** menu: shutdown, reboot, logout, lock, restart the bar, power and GPU profiles | xmenu, slock |
+| Block | Shows | Tooltip | Actions (button) | Needs |
+|---|---|---|---|---|
+| `time` | `HH:MM` | full date | — | — |
+| `date` | day and month | this month's calendar | `calendar` (L) | — |
+| `battery` | charge level and state | capacity, status, time left, power profile, GPU | `info` (L) | — |
+| `memory` | memory in use | memory and swap | `task-manager` (R) | htop |
+| `updates` | pending updates, hidden when there are none | per-source counts | `info` (L) · `upgrade` (R) · `refresh` | package manager |
+| `kernel` | kernel release | full release | — | — |
+| `volume` | volume, muted state | default sink and source | `info` (L) · `equalizer` (M) · `mute` (R) · `up`/`down` (scroll) · `mute-mic` | libpulse |
+| `keyboard` | current layout | keymap name | `next` (L) · `prev` | Hyprland, or X |
+| `bluetooth` | adapter state | adapter state | `tui` (L) · `toggle` (M) | bluez, bluetuith |
+| `internet` | connection type, wifi strength | MAC, addresses, gateway, SSID, signal | `info` (L) · `menu` (R) · `toggle-wifi` · `connect` · `tui` | NetworkManager, xmenu for `menu` |
+| `power` | a button | — | `menu` (L) · `shutdown` · `reboot` · `logout` · `lock` · `restart-bar` · `gpu-profile <mode>` · `power-profile <mode>` · `clip-pause [s]` · `clip-clear` | xmenu for `menu`, slock |
+
+`<block> help` lists a block's actions. Actions run as subcommands act at
+once and print nothing; the menus ask for confirmation, the subcommands
+leave that to whatever calls them. `logout`, `restart-bar` and `lock` are
+still written for dwm (see `config.h`).
 
 The wifi connect entry needs a script of your own and defaults to a helper from
 [dimgerasimou/binaries](https://github.com/dimgerasimou/binaries); any executable
@@ -36,8 +47,8 @@ takes its month and day names from the locale.
 ## Requirements
 
 `pkg-config`, `libnotify`, and a nerd font in your bar. Per block:
-`libpulse` (volume), `libxkbfile` and `libX11` (keyboard), `dbus` (bluetooth), `libnm` and
-`glib` (internet). Each block links only what it uses, so a missing library stops
+`libpulse` (volume), `libxkbfile` and `libX11` (keyboard, X only), `dbus`
+(bluetooth), `libnm` and `glib` (internet). Each block links only what it uses, so a missing library stops
 that block and nothing else.
 
 Linux only: the blocks read `/proc` and `/sys`.
@@ -53,32 +64,41 @@ make install
 
 Installs to `~/.local/bin/statusblocks`. Override `PREFIX`, `BLOCKDIR` or
 `DESTDIR` as usual. `make time` builds one block; `BLOCKS="time date battery"`
-limits the set.
+limits the set. `make KEYBOARD_X11=0` builds the keyboard block for Hyprland
+only, without libX11.
 
-`examples/blocks.h` has a working bar configuration with sensible intervals and
-signals for every block.
+`examples/blocks.h` has a working dwmasyncblocks configuration with sensible
+intervals and signals for every block, and `examples/waybar.jsonc` the
+matching Waybar modules.
 
 ## Output, colours and icons
 
-Each block prints one line of tab-separated fields:
+Each block prints one line of JSON, the format of Waybar's custom modules
+with `"return-type": "json"`:
 
-```
-class=bat_nrm<TAB>rich=<glyph><TAB>plain=B:87%
+```json
+{"text":"<glyph>","alt":"B:87%","class":"bat_nrm","tooltip":"Capacity: 87%\n...","percentage":87}
 ```
 
-`rich` is the icon form, `plain` the ASCII one, and `class` the colour class.
-Colours, the class table and the per-block choice between icon and ASCII form
-all live in dwmasyncblocks: its `config.h` holds the defaults, and X resources
-override them at runtime, e.g.
+`text` is the icon form, `alt` the ASCII one, and `class` the colour class.
+`tooltip` is Pango markup and `percentage` is left out where it means
+nothing.
+
+In dwmasyncblocks, colours, the class table and the per-block choice between
+icon and ASCII form live in its `config.h`, and X resources override them at
+runtime, e.g.
 
 ```
 statusblocks.clr_bat_crt:   #F38BA8
 statusblocks.icon_battery:  0
 ```
 
-Changes made with `xrdb` show up immediately. The `date` block reads its
-calendar accent from `BLOCK_CLR_CAL`, which dwmasyncblocks exports, and falls
-back to `cal_clr_fallback` in `config.h`.
+Changes made with `xrdb` show up immediately. In Waybar, `"format": "{}"`
+shows the icon form and `"format": "{alt}"` the ASCII one, and each class
+becomes a CSS class on the module, e.g. `#custom-volume.vol_mut`.
+
+The `date` block reads its calendar accent from `BLOCK_CLR_CAL`, which
+dwmasyncblocks exports, and falls back to `cal_clr_fallback` in `config.h`.
 
 Classes: `bat_crt` `bat_low` `bat_nrm` `bat_chg` `bt` `date` `net_nrm`
 `net_err` `sys_pkg` `sys_nrm` `kbd` `mem` `pwr` `tim` `vol_nrm` `vol_mut`, and
@@ -132,35 +152,50 @@ A left click always refreshes, cache or not.
 
 ## Hacking
 
-Blocks print through `emit(class, rich, plain)` in `utils.h`, which takes care
-of the field format. They never abort while drawing: a failure warns on stderr
-and prints a placeholder, because a block that exits silently leaves stale text in the bar.
-Run a block by hand in a terminal to see those warnings, dwmblocks discards them.
+Blocks print through `output()` in `utils.h`, which takes a `struct Output`
+(class, text, alt, tooltip, percentage) and takes care of the JSON; `emit()`
+is the short form without a tooltip. Pass anything user-supplied that goes
+into a tooltip, such as an SSID, through `markup_escape()`. Blocks never
+abort while drawing: a failure warns on stderr and prints a placeholder,
+because a block that exits silently leaves stale text in the bar. Run a
+block by hand in a terminal to see those warnings, the bar discards them.
 
 `volume`, `keyboard`, `time`, `date`, `battery`, `bluetooth`, `updates` and
-`internet` can also run persistently (set `Persist` for them in dwmasyncblocks' `config.h`).
-With `BLOCK_PERSIST=1` they stay running and print a line on every change:
-volume subscribes to the sound server, keyboard waits for XKB layout events,
-time and date sleep until the next minute and midnight, battery listens for
-kernel `power_supply` uevents (and rechecks every minute, since not every
-battery reports capacity steps), bluetooth follows BlueZ's adapter signals,
-updates watches the package database and its own cache, and internet keeps one
-NetworkManager client and follows the primary connection, the Wi-Fi access
-point and its signal strength. Use `persistent()` from `utils.h` to add the same mode to a block;
-`emit()` already skips unchanged lines. Exit on an unrecoverable error, such
-as a lost connection, and dwmblocks restarts the block. Clicks still arrive
-as a separate one-shot run, so keep the button handling in that path.
+`internet` can also run persistently: with `BLOCK_PERSIST=1` they stay
+running and print a line on every change. Volume subscribes to the sound
+server; keyboard follows Hyprland's `activelayout` events, or XKB layout
+events under X; time and date sleep until the next minute and midnight;
+battery listens for kernel `power_supply` uevents (and rechecks every
+minute, since not every battery reports capacity steps); bluetooth follows
+BlueZ's adapter signals; updates watches the package database and its own
+cache; and internet keeps one NetworkManager client and follows the primary
+connection, its addresses, the Wi-Fi access point and its signal strength.
+Use `persistent()` from `utils.h` to add the same mode to a block;
+`output()` already skips unchanged lines. Exit on an unrecoverable error,
+such as a lost connection, and the bar restarts the block.
 
-Clicks are a table:
+Actions are one table per block, read both as subcommands and as
+`BLOCK_BUTTON` clicks:
 
 ```c
-static const struct Button buttons[] = {
-	{ 1, on_left },
-	{ 3, on_right },
+static const struct Action actions[] = {
+	/* name       button  function   help */
+	{ "info",     1,      info,      "notify the details" },
+	{ "toggle",   0,      toggle,    "subcommand only" },
 };
 
-dispatch(buttons, LEN(buttons), NULL);
+if ((act = getaction(actions, LEN(actions), argc, argv))) {
+	runaction(act, ctx, argc, argv);   /* a subcommand prints nothing */
+	return 0;
+}
+if (persistent())
+	return watch();
+runaction(getbutton(actions, LEN(actions)), ctx, argc, argv);
+show();
 ```
+
+A handler is `void fn(void *ctx, const char *arg)`, where `arg` is the word
+after the subcommand, or NULL.
 
 ## License
 

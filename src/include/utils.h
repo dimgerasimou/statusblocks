@@ -37,30 +37,79 @@ void *erealloc(void *ptr, const size_t size);
 /* Sends a single desktop notification with normal urgency. */
 void notify(const char *sum, const char *body, const char *icon);
 
-/* One entry of a block's BLOCK_BUTTON dispatch table. */
-struct Button {
-	int   button;
-	void (*handler)(void *ctx);
+/*
+ * One thing a block can do. Each action is reachable two ways: as a
+ * subcommand ("volume mute", for Waybar's on-click, swaync buttons and
+ * keybinds) when 'name' is set, and as a click through BLOCK_BUTTON (for
+ * dwmasyncblocks) when 'button' is non-zero. 'arg' is the word after the
+ * subcommand, or NULL; clicks never pass one.
+ */
+struct Action {
+	const char *name;
+	int         button;
+	void      (*fn)(void *ctx, const char *arg);
+	const char *help;
 };
 
 /*
- * Reads BLOCK_BUTTON and runs the matching handler, passing 'ctx' through.
- * Does nothing if the variable is unset, empty, or matches no entry.
+ * Returns the action named by argv[1], or NULL when there is no argument.
+ * "help", "-h" and "--help" print the block's actions and exit 0; an
+ * unknown name prints them to stderr and exits 2.
  */
-void dispatch(const struct Button *buttons, const size_t n, void *ctx);
+const struct Action *getaction(const struct Action *acts, const size_t n,
+                               const int argc, char **argv);
 
 /*
- * Prints the block's status line for dwmblocks: 'rich' is shown in icon
- * mode, 'plain' otherwise, coloured by class 'cls' (may be NULL). Output is
- * flushed, and a line identical to the previous one is not printed again.
+ * Returns the action bound to the button in BLOCK_BUTTON, or NULL if the
+ * variable is unset, empty, or matches nothing.
  */
+const struct Action *getbutton(const struct Action *acts, const size_t n);
+
+/* Runs 'act' (may be NULL) with the subcommand argument, if any. */
+void runaction(const struct Action *act, void *ctx, const int argc, char **argv);
+
+/* No percentage in struct Output. */
+#define NO_PERCENT (-1)
+
+/*
+ * One status update, printed as a line of Waybar's custom-module JSON:
+ *
+ *   {"text":"..","alt":"..","class":"..","tooltip":"..","percentage":N}
+ *
+ * 'text' is the icon form and 'alt' the plain-ASCII one; dwmasyncblocks
+ * picks between them, and in Waybar "format": "{alt}" shows the ASCII one.
+ * 'tooltip' is Pango markup: pass user-supplied text such as an SSID
+ * through markup_escape() first. NULL fields and NO_PERCENT are left out.
+ */
+struct Output {
+	const char *cls;
+	const char *text;
+	const char *alt;
+	const char *tooltip;
+	int         percentage;
+};
+
+/*
+ * Prints 'o' as one JSON line and flushes. A line identical to the
+ * previous one is not printed again, so persistent blocks may call this
+ * on every event.
+ */
+void output(const struct Output *o);
+
+/* output() with only a class and the two text forms. */
 void emit(const char *cls, const char *rich, const char *plain);
 
 /*
- * Returns 1 when dwmblocks runs the block persistently (BLOCK_PERSIST=1):
- * it should then loop, calling emit() on every change, and exit on an
- * unrecoverable error so dwmblocks restarts it. Also arranges for the
- * block to die with dwmblocks.
+ * Copies 's' into 'out' with &, <, > and quotes escaped for Pango markup.
+ * Truncates to fit. Returns 'out'.
+ */
+char *markup_escape(char *out, const size_t outsz, const char *s);
+
+/*
+ * Returns 1 when the bar runs the block persistently (BLOCK_PERSIST=1):
+ * it should then loop, calling output() on every change, and exit on an
+ * unrecoverable error so the bar restarts it. Also arranges for the
+ * block to die with its parent.
  */
 int persistent(void);
 

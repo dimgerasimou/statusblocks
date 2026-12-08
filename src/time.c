@@ -3,6 +3,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <errno.h>
+#include <locale.h>
 #include <stdio.h>
 #include <time.h>
 
@@ -19,6 +20,7 @@ show(void)
 	time_t          ct = 0;
 	char            text[32];
 	char            rich[64];
+	char            tip[128] = "";
 
 	/* time() reads a coarse clock that can still be in the previous
 	 * minute right after main() wakes on the boundary. */
@@ -32,21 +34,27 @@ show(void)
 	 */
 	if (lt) {
 		snprintf(text, sizeof(text), "%.2d:%.2d", lt->tm_hour, lt->tm_min);
+		if (strftime(tip, sizeof(tip), tooltip_time_fmt, lt) == 0)
+			tip[0] = '\0';
 	} else {
 		warn("localtime:");
 		snprintf(text, sizeof(text), "--:--");
 	}
 
 	snprintf(rich, sizeof(rich), "%s %s", icon_time, text);
-	emit("tim", rich, text);
+	output(&(struct Output){ "tim", rich, text, tip[0] ? tip : NULL, NO_PERCENT });
 }
 
 int
-main(void)
+main(int argc, char *argv[])
 {
 	struct timespec next;
 
 	set_name("statusblocks-time");
+	setlocale(LC_TIME, "");
+
+	/* No actions, but "time help" should still answer. */
+	getaction(NULL, 0, argc, argv);
 
 	if (!persistent()) {
 		show();

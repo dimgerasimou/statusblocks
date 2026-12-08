@@ -12,23 +12,28 @@
 #include "config.h"
 
 int
-main(void)
+main(int argc, char *argv[])
 {
 	struct utsname un;
 	char           rich[sizeof(icon_kernel) + sizeof(un.release) + 1];
+	char           tip[sizeof(un.sysname) + sizeof(un.release) + 2];
 
 	set_name("statusblocks-kernel");
+	getaction(NULL, 0, argc, argv);
 
 	if (uname(&un) != 0) {
 		warn("uname():");
+		snprintf(un.sysname, sizeof(un.sysname), "Linux");
 		snprintf(un.release, sizeof(un.release), "--");
 	}
+
+	snprintf(tip, sizeof(tip), "%s %s", un.sysname, un.release);
 
 	/* strip a suffix like "-arch1-1" */
 	un.release[strcspn(un.release, "-")] = '\0';
 
 	snprintf(rich, sizeof(rich), "%s %s", icon_kernel, un.release);
-	emit("sys_nrm", rich, un.release);
+	output(&(struct Output){ "sys_nrm", rich, un.release, tip, NO_PERCENT });
 
 	return 0;
 }

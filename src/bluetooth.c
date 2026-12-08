@@ -189,26 +189,34 @@ togglebt(void)
 }
 
 static void
-on_left(void *ctx)
+tui(void *ctx, const char *arg)
 {
 	(void)ctx;
+	(void)arg;
 	execute_term((char **)bt_tui_cmd);
 }
 
 static void
-on_middle(void *ctx)
+toggle(void *ctx, const char *arg)
 {
 	(void)ctx;
+	(void)arg;
 	togglebt();
 }
 
 static void
 show(int state)
 {
-	if (state < 0)
-		state = 0;
+	static const char *const tips[] = {
+		"Bluetooth: no adapter",
+		"Bluetooth: off",
+		"Bluetooth: on",
+	};
 
-	emit("bt", icons_bluetooth[state ? 1 : 0], ascii_bluetooth[state ? 1 : 0]);
+	const int on = state > 0;
+
+	output(&(struct Output){ "bt", icons_bluetooth[on], ascii_bluetooth[on],
+	                         tips[state < 0 ? 0 : on + 1], NO_PERCENT });
 }
 
 /*
@@ -267,19 +275,26 @@ watch(void)
 }
 
 int
-main(void)
+main(int argc, char *argv[])
 {
-	static const struct Button buttons[] = {
-		{ 1, on_left },
-		{ 2, on_middle },
+	static const struct Action actions[] = {
+		{ "tui",    1, tui,    "open the bluetooth TUI" },
+		{ "toggle", 2, toggle, "power the adapter on or off" },
 	};
 
+	const struct Action *act;
+
 	set_name("statusblocks-bluetooth");
+
+	if ((act = getaction(actions, LEN(actions), argc, argv))) {
+		runaction(act, NULL, argc, argv);
+		return 0;
+	}
 
 	if (persistent())
 		return watch();
 
-	dispatch(buttons, LEN(buttons), NULL);
+	runaction(getbutton(actions, LEN(actions)), NULL, argc, argv);
 	show(getbtstate());
 
 	return 0;

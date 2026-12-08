@@ -5,6 +5,7 @@
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #define POWERPROFILE_C
 
@@ -50,6 +51,16 @@ powerprofile_state_label(size_t state)
 		state = 0;
 
 	return power_profile_states[state].label;
+}
+
+size_t
+powerprofile_mode_find(const char *label)
+{
+	for (size_t i = 1; label && i < LEN(power_profile_modes); i++)
+		if (!strcasecmp(label, power_profile_modes[i].label))
+			return i;
+
+	return 0;
 }
 
 int

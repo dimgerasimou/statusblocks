@@ -1,0 +1,94 @@
+// Example Waybar modules for statusblocks. Merge these into your config
+// and list the ones you want in modules-left/center/right, e.g.
+//
+//   "modules-right": ["custom/updates", "custom/internet", "custom/volume",
+//                     "custom/battery", "custom/date", "custom/time"]
+//
+// Persistent blocks (BLOCK_PERSIST=1) stay running and print a line on
+// every change, so they need no interval or signal. Waybar restarts one
+// that exits after restart-interval seconds. Clicks call the block's
+// actions directly; `<block> help` lists them.
+//
+// "format": "{}" shows the icon form, "{alt}" the ASCII one. Colour by
+// class in style.css, e.g.
+//
+//   #custom-volume.vol_mut,
+//   #custom-battery.bat_crt,
+//   #custom-internet.net_err  { color: #f38ba8; }
+//   #custom-battery.bat_low   { color: #f9e2af; }
+//   #custom-updates.sys_pkg   { color: #89b4fa; }
+//
+// The calendar tooltip uses <tt> for its columns, so it needs no extra
+// font setting.
+{
+	"custom/volume": {
+		"exec": "BLOCK_PERSIST=1 ~/.local/bin/statusblocks/volume",
+		"return-type": "json",
+		"restart-interval": 5,
+		"on-click": "~/.local/bin/statusblocks/volume info",
+		"on-click-middle": "~/.local/bin/statusblocks/volume equalizer",
+		"on-click-right": "~/.local/bin/statusblocks/volume mute",
+		"on-scroll-up": "~/.local/bin/statusblocks/volume up",
+		"on-scroll-down": "~/.local/bin/statusblocks/volume down"
+	},
+
+	"custom/internet": {
+		"exec": "BLOCK_PERSIST=1 ~/.local/bin/statusblocks/internet",
+		"return-type": "json",
+		"restart-interval": 5,
+		"on-click": "~/.local/bin/statusblocks/internet info",
+		"on-click-right": "~/.local/bin/statusblocks/internet tui"
+	},
+
+	"custom/battery": {
+		"exec": "BLOCK_PERSIST=1 ~/.local/bin/statusblocks/battery",
+		"return-type": "json",
+		"restart-interval": 5,
+		"on-click": "~/.local/bin/statusblocks/battery info"
+	},
+
+	"custom/updates": {
+		"exec": "BLOCK_PERSIST=1 ~/.local/bin/statusblocks/updates",
+		"return-type": "json",
+		"restart-interval": 30,
+		"on-click": "~/.local/bin/statusblocks/updates info",
+		"on-click-right": "~/.local/bin/statusblocks/updates upgrade"
+	},
+
+	"custom/bluetooth": {
+		"exec": "BLOCK_PERSIST=1 ~/.local/bin/statusblocks/bluetooth",
+		"return-type": "json",
+		"restart-interval": 5,
+		"on-click": "~/.local/bin/statusblocks/bluetooth tui",
+		"on-click-middle": "~/.local/bin/statusblocks/bluetooth toggle"
+	},
+
+	// Or use Waybar's own hyprland/language module instead.
+	"custom/keyboard": {
+		"exec": "BLOCK_PERSIST=1 ~/.local/bin/statusblocks/keyboard",
+		"return-type": "json",
+		"restart-interval": 5,
+		"on-click": "~/.local/bin/statusblocks/keyboard next"
+	},
+
+	"custom/date": {
+		"exec": "BLOCK_PERSIST=1 ~/.local/bin/statusblocks/date",
+		"return-type": "json",
+		"restart-interval": 5,
+		"on-click": "~/.local/bin/statusblocks/date calendar"
+	},
+
+	"custom/time": {
+		"exec": "BLOCK_PERSIST=1 ~/.local/bin/statusblocks/time",
+		"return-type": "json",
+		"restart-interval": 5
+	},
+
+	// memory does not run persistently: poll it.
+	"custom/memory": {
+		"exec": "~/.local/bin/statusblocks/memory",
+		"return-type": "json",
+		"interval": 10,
+		"on-click-right": "~/.local/bin/statusblocks/memory task-manager"
+	}
+}

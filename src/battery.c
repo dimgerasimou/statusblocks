@@ -28,46 +28,6 @@
 #endif
 
 
-#if defined(POWERPROFILE) || defined(GPU_PROFILE)
-/* Appends "<label><value>" to 'body' on a new line. */
-static void
-add_line(char *body, const size_t bodysz, const char *label, const char *value)
-{
-	const size_t len = strlen(body);
-	const int    n   = snprintf(body + len, bodysz - len, "\n%-18s%s", label, value);
-
-	if (n < 0 || (size_t)n >= bodysz - len)
-		warn("notification body truncated");
-}
-#endif
-
-static void
-send_notification(const char *cap, const char *st)
-{
-	char body[BODY_SIZE];
-	int  n;
-
-	n = snprintf(body, sizeof(body),
-	             "Battery capacity: %s%%\n"
-	             "Battery status:   %s",
-	             cap, st);
-
-	if (n < 0 || (size_t)n >= sizeof(body))
-		warn("notification body truncated");
-
-#ifdef POWERPROFILE
-	add_line(body, sizeof(body), "Power profile:",
-	         powerprofile_state_label(powerprofile_state()));
-#endif
-
-#ifdef GPU_PROFILE
-	add_line(body, sizeof(body), "GPU in use:",
-	         gpuprofile_state_label(gpuprofile_state()));
-#endif
-
-	notify("Power", body, icon_battery_notif);
-}
-
 /*
  * Locates the first battery device in sysfs. On success writes its
  * directory into 'out' and returns 0; returns 1 if none was found.
@@ -179,19 +139,106 @@ getstatus(const char *base, char *out, const size_t outsz)
 	}
 }
 
+/* Reads a numeric sysfs attribute; returns -1 if it is missing. */
+static long
+readnum(const char *base, const char *attr)
+{
+	char buf[32];
+	long v;
+
+	if (readattr(base, attr, buf, sizeof(buf)) != 0 || sscanf(buf, "%ld", &v) != 1)
+		return -1;
+	return v;
+}
+
+/*
+ * Minutes until empty while discharging, or until full while charging;
+ * -1 when the battery reports no usable rate. Batteries expose either
+ * energy (µWh, µW) or charge (µAh, µA); the ratio is the same.
+ */
+static long
+minutesleft(const char *base, const int charging)
+{
+	long now  = readnum(base, "energy_now");
+	long full = readnum(base, "energy_full");
+	long rate = readnum(base, "power_now");
+
+	if (now < 0 || rate < 0) {
+		now  = readnum(base, "charge_now");
+		full = readnum(base, "charge_full");
+		rate = readnum(base, "current_now");
+	}
+
+	if (now < 0 || rate <= 0)
+		return -1;
+
+	if (charging)
+		return full > now ? (full - now) * 60 / rate : -1;
+	return now * 60 / rate;
+}
+
 struct Status {
 	unsigned int cap;
 	const char  *st;
+	long         minutes;
+	int          charging;
 };
 
+/* Appends one "<label><value>" line to 'buf'. */
 static void
-on_left(void *ctx)
+addline(char *buf, const size_t bufsz, const char *label, const char *value)
+{
+	const size_t len = strlen(buf);
+	const int    n   = snprintf(buf + len, bufsz - len, "%s%-15s%s",
+	                             len ? "\n" : "", label, value);
+
+	if (n < 0 || (size_t)n >= bufsz - len)
+		warn("battery details truncated");
+}
+
+/* The text of both the tooltip and the notification. */
+static void
+details(const struct Status *s, char *buf, const size_t bufsz)
+{
+	char tmp[32];
+
+	buf[0] = '\0';
+
+	snprintf(tmp, sizeof(tmp), "%u%%", s->cap);
+	addline(buf, bufsz, "Capacity:", tmp);
+	addline(buf, bufsz, "Status:", s->st);
+
+	if (s->minutes >= 0) {
+		snprintf(tmp, sizeof(tmp), "%ldh %02ldm", s->minutes / 60, s->minutes % 60);
+		addline(buf, bufsz, s->charging ? "Until full:" : "Remaining:", tmp);
+	}
+
+#ifdef POWERPROFILE
+	addline(buf, bufsz, "Power profile:",
+	        powerprofile_state_label(powerprofile_state()));
+#endif
+
+#ifdef GPU_PROFILE
+	addline(buf, bufsz, "GPU in use:",
+	        gpuprofile_state_label(gpuprofile_state()));
+#endif
+}
+
+static void
+info(void *ctx, const char *arg)
 {
 	const struct Status *s = ctx;
-	char                 c[12];
+	char                 body[BODY_SIZE];
 
-	snprintf(c, sizeof(c), "%u", s->cap);
-	send_notification(c, s->st);
+	(void)arg;
+
+	if (!s->st) {
+		notify("Power", "No battery found.", icon_battery_notif);
+		return;
+	}
+
+	details(s, body, sizeof(body));
+	notify("Power", body, icon_battery_notif);
 }
 
 static size_t
@@ -226,8 +273,9 @@ ascii_format(char *out, const size_t outsz, const unsigned int cap, const int ch
 		warn("battery ascii string truncated");
 }
 
+/* Reads the battery into 's' and prints it unless 'quiet'. */
 static void
-show(struct Status *s)
+show(struct Status *s, const int quiet)
 {
 	/* Colour per icon index, parallel to icons_battery in config.h. */
 	static const char *const icon_colors[] = {
@@ -238,16 +286,17 @@ show(struct Status *s)
 	static char base[PATH_MAX];
 	static char st[64];
 	char        text[16];
+	char        tip[BODY_SIZE];
 	size_t      i;
-	int         charging;
 
 	if (getbatterypath(base, sizeof(base)) != 0) {
 		/*
 		 * No battery is a normal state on a desktop, so render the
 		 * empty state rather than leaving the bar blank.
 		 */
-		emit(icon_colors[0], icons_battery[0], ascii_bat_none);
 		s->st = NULL;
+		if (!quiet)
+			emit(icon_colors[0], icons_battery[0], ascii_bat_none);
 		return;
 	}
 
@@ -255,13 +304,19 @@ show(struct Status *s)
 	getstatus(base, st, sizeof(st));
 	s->st = st;
 
-	charging = (strcmp(st, "Charging") == 0);
-	i = charging ? 5 : battery_icon_index(s->cap);
+	s->charging = (strcmp(st, "Charging") == 0);
+	s->minutes  = minutesleft(base, s->charging);
+
+	if (quiet)
+		return;
+
+	i = s->charging ? 5 : battery_icon_index(s->cap);
 	if (i >= LEN(icons_battery))
 		i = 0;
 
-	ascii_format(text, sizeof(text), s->cap, charging);
-	emit(icon_colors[i], icons_battery[i], text);
+	ascii_format(text, sizeof(text), s->cap, s->charging);
+	details(s, tip, sizeof(tip));
+	output(&(struct Output){ icon_colors[i], icons_battery[i], text, tip, (int)s->cap });
 }
 
 /* Kernel uevents on the netlink socket; only power_supply ones matter. */
@@ -301,7 +356,7 @@ watch(void)
 	pfd.fd = openuevents();
 
 	for (;;) {
-		show(&s);
+		show(&s, 0);
 
 		for (;;) {
 			int n = poll(&pfd, 1, BATTERY_POLL_MS);
@@ -323,22 +378,29 @@ watch(void)
 }
 
 int
-main(void)
+main(int argc, char *argv[])
 {
-	static const struct Button buttons[] = {
-		{ 1, on_left },
+	static const struct Action actions[] = {
+		{ "info", 1, info, "notify capacity, status, power profile and GPU" },
 	};
 
-	struct Status s;
+	const struct Action *act;
+	struct Status        s;
 
 	set_name("statusblocks-battery");
+
+	if ((act = getaction(actions, LEN(actions), argc, argv))) {
+		show(&s, 1);
+		runaction(act, &s, argc, argv);
+		return 0;
+	}
 
 	if (persistent())
 		return watch();
 
-	show(&s);
-	if (s.st)
-		dispatch(buttons, LEN(buttons), &s);
+	show(&s, 1);
+	runaction(getbutton(actions, LEN(actions)), &s, argc, argv);
+	show(&s, 0);
 
 	return 0;
 }

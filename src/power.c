@@ -20,11 +20,78 @@
 #include "config.h"
 
 
+static int
+confirmed(void)
+{
+	return getxmenuopt(menu_yes_no) == 1;
+}
+
+static void
+shutdown_now(void *ctx, const char *arg)
+{
+	static char *const args[] = { "shutdown", "now", NULL };
+
+	(void)ctx;
+	(void)arg;
+	execute((char **)args);
+}
+
+static void
+reboot_now(void *ctx, const char *arg)
+{
+	static char *const args[] = { "shutdown", "-r", "now", NULL };
+
+	(void)ctx;
+	(void)arg;
+	execute((char **)args);
+}
+
+static void
+logout(void *ctx, const char *arg)
+{
+	pid_t pid = getpidof("dwm");
+
+	(void)ctx;
+	(void)arg;
+
+	if (pid < 0)
+		warn("failed to get the pid of dwm");
+	else if (kill(pid, SIGTERM) < 0)
+		warn("kill() for dwm:");
+}
+
+static void
+lock(void *ctx, const char *arg)
+{
+	(void)ctx;
+	(void)arg;
+	/* Lets the menu or the click release the pointer grab first. */
+	sleep(1);
+	execute((char **)args_lockscreen);
+}
+
+static void
+restart_bar(void *ctx, const char *arg)
+{
+	(void)ctx;
+	(void)arg;
+	unsetenv("BLOCK_BUTTON");
+	execute((char **)args_dwmblocks_restart);
+}
+
 #ifdef CLIPBOARD
 static void
-clippause(const unsigned int seconds)
+clip_pause(void *ctx, const char *arg)
 {
-	pid_t pid;
+	unsigned int seconds = 60;
+	pid_t        pid;
+
+	(void)ctx;
+
+	if (arg && (sscanf(arg, "%u", &seconds) != 1 || seconds == 0)) {
+		warn("clip-pause: '%s' is not a number of seconds", arg);
+		return;
+	}
 
 	switch (fork()) {
 	case -1:
@@ -67,15 +134,23 @@ clippause(const unsigned int seconds)
 }
 
 static void
+clip_clear(void *ctx, const char *arg)
+{
+	(void)ctx;
+	(void)arg;
+	execute((char **)args_clipboard_delete);
+}
+
+static void
 clipmenu(void)
 {
 	switch (getxmenuopt(menu_clipboard)) {
 	case 0:
-		clippause(60);
+		clip_pause(NULL, NULL);
 		break;
 
 	case 1:
-		execute((char **)args_clipboard_delete);
+		clip_clear(NULL, NULL);
 		break;
 
 	default:
@@ -85,6 +160,20 @@ clipmenu(void)
 #endif
 
 #ifdef GPU_PROFILE
+static void
+gpu_profile(void *ctx, const char *arg)
+{
+	size_t mode = gpuprofile_mode_find(arg);
+
+	(void)ctx;
+
+	if (!mode) {
+		warn("gpu-profile: unknown mode '%s'", arg ? arg : "");
+		return;
+	}
+	gpuprofile_switch(mode);
+}
+
 static void
 gpuprofilemenu(void)
 {
@@ -98,12 +187,26 @@ gpuprofilemenu(void)
 	if (opt <= 0)
 		return;
 
-	if (getxmenuopt(menu_yes_no) == 1)
+	if (confirmed())
 		gpuprofile_switch((size_t)opt);
 }
 #endif
 
 #ifdef POWERPROFILE
+static void
+power_profile(void *ctx, const char *arg)
+{
+	size_t mode = powerprofile_mode_find(arg);
+
+	(void)ctx;
+
+	if (!mode) {
+		warn("power-profile: unknown mode '%s'", arg ? arg : "");
+		return;
+	}
+	powerprofile_switch(mode);
+}
+
 static void
 powerprofilemenu(void)
 {
@@ -121,88 +224,63 @@ powerprofilemenu(void)
 }
 #endif
 
-static void
-lockscreen(void)
+/* Appends 'item' to the menu being built. Returns 1 if it did not fit. */
+static int
+addmenu(char *menu, const size_t menusz, size_t *off, const char *item)
 {
-	sleep(1);
-	execute((char **)args_lockscreen);
+	int n = snprintf(menu + *off, menusz - *off, "%s", item);
+
+	if (n < 0 || (size_t)n >= menusz - *off) {
+		warn("power menu too long");
+		return 1;
+	}
+	*off += (size_t)n;
+	return 0;
 }
 
 static void
-mainmenu(void)
+mainmenu(void *ctx, const char *arg)
 {
-	static char *const args_shutdown[] = { "shutdown", "now", NULL };
-	static char *const args_reboot[]   = { "shutdown", "-r", "now", NULL };
-
 	char   menu[MENU_SIZE];
 	size_t off = 0;
-	int    n;
 
-	n = snprintf(menu, sizeof(menu), "%s", menu_power);
-	if (n < 0 || (size_t)n >= sizeof(menu)) {
-		warn("power menu too long");
+	if (addmenu(menu, sizeof(menu), &off, menu_power))
 		return;
-	}
-	off = (size_t)n;
-
 #ifdef GPU_PROFILE
-	n = snprintf(menu + off, sizeof(menu) - off, "%s", menu_power_gpu_profile);
-	if (n < 0 || (size_t)n >= sizeof(menu) - off) {
-		warn("power menu too long");
+	if (addmenu(menu, sizeof(menu), &off, menu_power_gpu_profile))
 		return;
-	}
-	off += (size_t)n;
 #endif
-
 #ifdef POWERPROFILE
-	n = snprintf(menu + off, sizeof(menu) - off, "%s", menu_power_profile);
-	if (n < 0 || (size_t)n >= sizeof(menu) - off) {
-		warn("power menu too long");
+	if (addmenu(menu, sizeof(menu), &off, menu_power_profile))
 		return;
-	}
-	off += (size_t)n;
 #endif
-
 #ifdef CLIPBOARD
-	n = snprintf(menu + off, sizeof(menu) - off, "%s", menu_power_clipboard);
-	if (n < 0 || (size_t)n >= sizeof(menu) - off) {
-		warn("power menu too long");
+	if (addmenu(menu, sizeof(menu), &off, menu_power_clipboard))
 		return;
-	}
-	off += (size_t)n;
 #endif
-
-	(void)off;
 
 	switch (getxmenuopt(menu)) {
 	case 0:
-		if (getxmenuopt(menu_yes_no) == 1)
-			execute((char **)args_shutdown);
+		if (confirmed())
+			shutdown_now(ctx, arg);
 		break;
 
 	case 1:
-		if (getxmenuopt(menu_yes_no) == 1)
-			execute((char **)args_reboot);
+		if (confirmed())
+			reboot_now(ctx, arg);
 		break;
 
 	case 2:
-		if (getxmenuopt(menu_yes_no) == 1) {
-			pid_t pid = getpidof("dwm");
-
-			if (pid < 0)
-				warn("failed to get the pid of dwm");
-			else if (kill(pid, SIGTERM) < 0)
-				warn("kill() for dwm:");
-		}
+		if (confirmed())
+			logout(ctx, arg);
 		break;
 
 	case 3:
-		lockscreen();
+		lock(ctx, arg);
 		break;
 
 	case 4:
-		unsetenv("BLOCK_BUTTON");
-		execute((char **)args_dwmblocks_restart);
+		restart_bar(ctx, arg);
 		break;
 
 #ifdef GPU_PROFILE
@@ -228,24 +306,39 @@ mainmenu(void)
 	}
 }
 
-static void
-on_left(void *ctx)
-{
-	(void)ctx;
-	mainmenu();
-}
-
 int
-main(void)
+main(int argc, char *argv[])
 {
-	static const struct Button buttons[] = {
-		{ 1, on_left },
+	/* Subcommands act at once: whatever calls them asks for confirmation. */
+	static const struct Action actions[] = {
+		{ "menu",          1, mainmenu,      "xmenu with everything below" },
+		{ "shutdown",      0, shutdown_now,  "power off" },
+		{ "reboot",        0, reboot_now,    "reboot" },
+		{ "logout",        0, logout,        "end the dwm session" },
+		{ "lock",          0, lock,          "lock the screen" },
+		{ "restart-bar",   0, restart_bar,   "restart dwmblocks" },
+#ifdef GPU_PROFILE
+		{ "gpu-profile",   0, gpu_profile,   "<mode>: switch GPU at next session" },
+#endif
+#ifdef POWERPROFILE
+		{ "power-profile", 0, power_profile, "<mode>: apply a power profile" },
+#endif
+#ifdef CLIPBOARD
+		{ "clip-pause",    0, clip_pause,    "[seconds]: pause clipmenu, 60 by default" },
+		{ "clip-clear",    0, clip_clear,    "clear the clipboard history" },
+#endif
 	};
+
+	const struct Action *act;
 
 	set_name("statusblocks-power");
 
-	dispatch(buttons, LEN(buttons), NULL);
+	if ((act = getaction(actions, LEN(actions), argc, argv))) {
+		runaction(act, NULL, argc, argv);
+		return 0;
+	}
 
+	runaction(getbutton(actions, LEN(actions)), NULL, argc, argv);
 	emit("pwr", icon_power, ascii_power);
 
 	return 0;

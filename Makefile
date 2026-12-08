@@ -70,8 +70,16 @@ BLOCK_OBJS := $(addprefix $(OBJ_DIR)/, $(addsuffix .o, $(BLOCKS)))
 BINARIES   := $(addprefix $(BIN_DIR)/, $(BLOCKS))
 DEPS       := $(BLOCK_OBJS:.o=.d) $(UTILS_OBJ:.o=.d)
 
-# Per-block extras, applied to both the compile and the link
+# The keyboard block talks to Hyprland over its sockets, and to X through
+# XKB. Set KEYBOARD_X11=0 to build it without X, for a Wayland-only system.
+KEYBOARD_X11 ?= 1
+
+ifeq ($(KEYBOARD_X11),1)
+$(OBJ_DIR)/keyboard.o  $(BIN_DIR)/keyboard:  BLOCK_CFLAGS := -DKEYBOARD_X11
 $(OBJ_DIR)/keyboard.o  $(BIN_DIR)/keyboard:  BLOCK_LIBS := -lxkbfile -lX11
+endif
+
+# Per-block extras, applied to both the compile and the link
 $(OBJ_DIR)/bluetooth.o $(BIN_DIR)/bluetooth: BLOCK_CFLAGS := $(DBUS_CFLAGS)
 $(OBJ_DIR)/bluetooth.o $(BIN_DIR)/bluetooth: BLOCK_LIBS := $(DBUS_LIBS)
 $(OBJ_DIR)/internet.o  $(BIN_DIR)/internet:  BLOCK_CFLAGS := $(NM_CFLAGS)

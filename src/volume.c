@@ -17,6 +17,7 @@ typedef struct {
 	unsigned int volume;
 	unsigned int mute;
 	unsigned int done;
+	char         desc[128];
 } AudioInfo;
 
 /* Indices into the AudioInfo array; AI_COUNT is its length. */
@@ -26,7 +27,7 @@ enum AudioIndex {
 	AI_COUNT
 };
 
-enum { OP_MUTE, OP_UP, OP_DOWN };
+enum { OP_MUTE, OP_UP, OP_DOWN, OP_MIC_MUTE };
 
 
 static pa_mainloop *ml = NULL;
@@ -49,6 +50,7 @@ static int  watch(AudioInfo *a);
 static void changesink(int op);
 static void changesinkcb(pa_context *c, const pa_sink_info *i, int eol, void *userdata);
 static void changectxcb(pa_context *c, void *userdata);
+static void changesourcecb(pa_context *c, const pa_source_info *i, int eol, void *userdata);
 static void donecb(pa_context *c, int success, void *userdata);
 
 static void
@@ -58,7 +60,12 @@ changectxcb(pa_context *c, void *userdata)
 
 	switch (pa_context_get_state(c)) {
 	case PA_CONTEXT_READY:
-		o = pa_context_get_sink_info_by_name(c, "@DEFAULT_SINK@", changesinkcb, userdata);
+		if (*(int *)userdata == OP_MIC_MUTE)
+			o = pa_context_get_source_info_by_name(c, "@DEFAULT_SOURCE@",
+			                                       changesourcecb, userdata);
+		else
+			o = pa_context_get_sink_info_by_name(c, "@DEFAULT_SINK@",
+			                                     changesinkcb, userdata);
 		if (o)
 			pa_operation_unref(o);
 		else
@@ -133,6 +140,29 @@ changesinkcb(pa_context *c, const pa_sink_info *i, int eol, void *userdata)
 }
 
 static void
+changesourcecb(pa_context *c, const pa_source_info *i, int eol, void *userdata)
+{
+	pa_operation *o;
+
+	(void)userdata;
+
+	if (eol > 0)
+		return;
+
+	if (!i) {
+		warn("no default source");
+		pa_mainloop_quit(ml, 1);
+		return;
+	}
+
+	o = pa_context_set_source_mute_by_index(c, i->index, !i->mute, donecb, NULL);
+	if (o)
+		pa_operation_unref(o);
+	else
+		pa_mainloop_quit(ml, 1);
+}
+
+static void
 contextcb(pa_context *c, void *userdata)
 {
 	pa_operation *o;
@@ -142,6 +172,7 @@ contextcb(pa_context *c, void *userdata)
 		if (persist) {
 			pa_context_set_subscribe_callback(c, subscribecb, userdata);
 			if ((o = pa_context_subscribe(c, PA_SUBSCRIPTION_MASK_SINK
+			                              | PA_SUBSCRIPTION_MASK_SOURCE
 			                              | PA_SUBSCRIPTION_MASK_SERVER, NULL, NULL)))
 				pa_operation_unref(o);
 		}
@@ -160,36 +191,48 @@ contextcb(pa_context *c, void *userdata)
 }
 
 static void
-on_left(void *ctx)
+info(void *ctx, const char *arg)
 {
+	(void)arg;
 	propnotify(ctx);
 }
 
 static void
-on_middle(void *ctx)
+equalizer(void *ctx, const char *arg)
 {
 	(void)ctx;
+	(void)arg;
 	execute((char **)args_eqalizer);
 }
 
-
 static void
-on_mute(void *ctx)
+mute(void *ctx, const char *arg)
 {
+	(void)arg;
 	changesink(OP_MUTE);
 	getaudioinfo(ctx);
 }
 
 static void
-on_up(void *ctx)
+mute_mic(void *ctx, const char *arg)
 {
+	(void)arg;
+	changesink(OP_MIC_MUTE);
+	getaudioinfo(ctx);
+}
+
+static void
+up(void *ctx, const char *arg)
+{
+	(void)arg;
 	changesink(OP_UP);
 	getaudioinfo(ctx);
 }
 
 static void
-on_down(void *ctx)
+down(void *ctx, const char *arg)
 {
+	(void)arg;
 	changesink(OP_DOWN);
 	getaudioinfo(ctx);
 }
@@ -257,34 +300,51 @@ initpa(void)
 	return 0;
 }
 
+/*
+ * One line per device: "<icon> <description>: 42%", or "muted". 'esc'
+ * escapes the descriptions for Pango markup, which tooltips need.
+ */
+static void
+details(const AudioInfo *a, char *buf, const size_t bufsz, const int esc)
+{
+	static const char *const none[AI_COUNT] = { "No audio sink", "No audio source" };
+	const char *const icons[AI_COUNT] = { icon_vol_sink, icon_vol_source };
+	size_t off = 0;
+
+	buf[0] = '\0';
+
+	for (int i = 0; i < AI_COUNT; i++) {
+		char desc[sizeof(a[i].desc) * 6];
+		int  n;
+
+		if (esc)
+			markup_escape(desc, sizeof(desc), a[i].desc);
+		else
+			snprintf(desc, sizeof(desc), "%s", a[i].desc);
+
+		if (a[i].done == 1 && a[i].mute)
+			n = snprintf(buf + off, bufsz - off, "%s%s %s: muted",
+			             i ? "\n" : "", icons[i], desc);
+		else if (a[i].done == 1)
+			n = snprintf(buf + off, bufsz - off, "%s%s %s: %u%%",
+			             i ? "\n" : "", icons[i], desc, a[i].volume);
+		else
+			n = snprintf(buf + off, bufsz - off, "%s%s", i ? "\n" : "", none[i]);
+
+		if (n < 0 || (size_t)n >= bufsz - off) {
+			warn("audio details truncated");
+			return;
+		}
+		off += (size_t)n;
+	}
+}
+
 static void
 propnotify(const AudioInfo *a)
 {
-	char   body[256];
-	size_t off = 0;
-	int    n;
+	char body[512];
 
-	if (a[AI_SINK].done == 1)
-		n = snprintf(body, sizeof(body), "%s Volume: %3u%%, Muted: %s\n",
-		             icon_vol_sink, a[AI_SINK].volume, a[AI_SINK].mute ? "Yes" : "No");
-	else
-		n = snprintf(body, sizeof(body), "No audio sink detected.\n");
-
-	if (n < 0 || (size_t)n >= sizeof(body)) {
-		warn("notification body truncated");
-		return;
-	}
-	off = (size_t)n;
-
-	if (a[AI_SOURCE].done == 1)
-		n = snprintf(body + off, sizeof(body) - off, "%s Volume: %3u%%, Muted: %s\n",
-		             icon_vol_source, a[AI_SOURCE].volume, a[AI_SOURCE].mute ? "Yes" : "No");
-	else
-		n = snprintf(body + off, sizeof(body) - off, "No audio source detected.\n");
-
-	if (n < 0 || (size_t)n >= sizeof(body) - off)
-		warn("notification body truncated");
-
+	details(a, body, sizeof(body), 0);
 	notify("Audio Properties", body, "audio-headphones");
 }
 
@@ -332,6 +392,8 @@ sinkcb(pa_context *c, const pa_sink_info *i, int eol, void *userdata)
 		return;
 	}
 
+	snprintf(a[AI_SINK].desc, sizeof(a[AI_SINK].desc), "%s",
+	         i->description ? i->description : i->name);
 	a[AI_SINK].volume = volpercent(&i->volume);
 	a[AI_SINK].mute   = i->mute ? 1u : 0u;
 	a[AI_SINK].done   = 1;
@@ -355,6 +417,8 @@ sourcecb(pa_context *c, const pa_source_info *i, int eol, void *userdata)
 		return;
 	}
 
+	snprintf(a[AI_SOURCE].desc, sizeof(a[AI_SOURCE].desc), "%s",
+	         i->description ? i->description : i->name);
 	a[AI_SOURCE].volume = volpercent(&i->volume);
 	a[AI_SOURCE].mute   = i->mute ? 1u : 0u;
 	a[AI_SOURCE].done   = 1;
@@ -383,6 +447,7 @@ show(const AudioInfo *a)
 	char          v[16] = "";
 	char          rich[64];
 	char          plain[64];
+	char          tip[1024];
 	const char   *ricon = icons_volume[4];
 	const char   *picon = "";
 	unsigned int  volume;
@@ -422,7 +487,9 @@ show(const AudioInfo *a)
 	 */
 	snprintf(rich, sizeof(rich), "%s %s", ricon, display_type != 1 ? v : "");
 	snprintf(plain, sizeof(plain), "%s%s", picon, mute ? "" : v);
-	emit(mute ? "vol_mut" : "vol_nrm", rich, plain);
+	details(a, tip, sizeof(tip), 1);
+	output(&(struct Output){ mute ? "vol_mut" : "vol_nrm", rich, plain, tip,
+	                         a[AI_SINK].done == 1 ? (int)volume : NO_PERCENT });
 }
 
 static void
@@ -464,27 +531,35 @@ watch(AudioInfo *a)
 }
 
 int
-main(void)
+main(int argc, char *argv[])
 {
-	static const struct Button buttons[] = {
-		{ 1, on_left },
-		{ 2, on_middle },
-		{ 3, on_mute },
-		{ 4, on_up },
-		{ 5, on_down },
+	static const struct Action actions[] = {
+		{ "info",      1, info,      "notify the default sink and source" },
+		{ "equalizer", 2, equalizer, "open the equalizer" },
+		{ "mute",      3, mute,      "toggle mute on the default sink" },
+		{ "up",        4, up,        "raise the volume one step" },
+		{ "down",      5, down,      "lower the volume one step" },
+		{ "mute-mic",  0, mute_mic,  "toggle mute on the default source" },
 	};
 
-	AudioInfo a[AI_COUNT] = {{0, 0, 0}, {0, 0, 0}};
+	const struct Action *act;
+	AudioInfo            a[AI_COUNT] = { { 0, 0, 0, "" }, { 0, 0, 0, "" } };
 
 	set_name("statusblocks-volume");
 
-	if (persistent())
+	act = getaction(actions, LEN(actions), argc, argv);
+
+	if (!act && persistent())
 		return watch(a);
 
 	getaudioinfo(a);
 
-	dispatch(buttons, LEN(buttons), a);
+	if (act) {
+		runaction(act, a, argc, argv);
+		return 0;
+	}
 
+	runaction(getbutton(actions, LEN(actions)), a, argc, argv);
 	show(a);
 
 	return 0;

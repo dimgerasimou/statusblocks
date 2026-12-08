@@ -43,6 +43,9 @@ const char *gpuprofile_mode_label(size_t mode);
  *
  * Returns 0 on success, -1 if the menu would not fit.
  */
+/* Returns the mode whose label matches 'label', ignoring case, or 0. */
+size_t gpuprofile_mode_find(const char *label);
+
 int gpuprofile_menu(char *buf, size_t bufsz);
 
 /* Requests a mode for the next session. Index 0 is ignored. */

@@ -4,6 +4,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #define GPUPROFILE_C
 
@@ -56,6 +57,16 @@ gpuprofile_mode_label(size_t mode)
 		mode = 0;
 
 	return gpu_profile_modes[mode].label;
+}
+
+size_t
+gpuprofile_mode_find(const char *label)
+{
+	for (size_t i = 1; label && i < LEN(gpu_profile_modes); i++)
+		if (!strcasecmp(label, gpu_profile_modes[i].label))
+			return i;
+
+	return 0;
 }
 
 int

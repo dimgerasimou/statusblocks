@@ -35,6 +35,9 @@ const char *powerprofile_state_label(size_t state);
  *
  * Returns 0 on success, -1 if the menu would not fit.
  */
+/* Returns the mode whose label matches 'label', ignoring case, or 0. */
+size_t powerprofile_mode_find(const char *label);
+
 int powerprofile_menu(char *buf, size_t bufsz);
 
 /* Applies a mode now. Index 0 is ignored. */

@@ -2,6 +2,7 @@
 
 #define _POSIX_C_SOURCE 200809L
 
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -12,17 +13,31 @@
 #include "utils.h"
 #include "config.h"
 
-/*
- * Returns used memory in KiB (MemTotal - MemAvailable), or -1 if
- * /proc/meminfo could not be read or parsed.
- */
-static long
-getmemoryusage_kib(void)
+struct Meminfo {
+	long total;      /* KiB */
+	long avail;
+	long swaptotal;
+	long swapfree;
+};
+
+/* Fills 'm' from /proc/meminfo. Returns 0 on success, -1 otherwise. */
+static int
+getmeminfo(struct Meminfo *m)
 {
+	static const struct {
+		const char *key;
+		size_t      off;
+	} fields[] = {
+		{ "MemTotal:",     offsetof(struct Meminfo, total)     },
+		{ "MemAvailable:", offsetof(struct Meminfo, avail)     },
+		{ "SwapTotal:",    offsetof(struct Meminfo, swaptotal) },
+		{ "SwapFree:",     offsetof(struct Meminfo, swapfree)  },
+	};
+
 	char  buffer[BUF_SIZE];
-	FILE *fp = NULL;
-	long  total = -1;
-	long  avail = -1;
+	FILE *fp;
+
+	m->total = m->avail = m->swaptotal = m->swapfree = -1;
 
 	fp = fopen("/proc/meminfo", "r");
 	if (!fp) {
@@ -31,62 +46,86 @@ getmemoryusage_kib(void)
 	}
 
 	while (fgets(buffer, sizeof(buffer), fp)) {
-		if (strncmp(buffer, "MemTotal:", 9) == 0) {
-			if (sscanf(buffer + 9, "%ld", &total) != 1)
-				total = -1;
-		} else if (strncmp(buffer, "MemAvailable:", 13) == 0) {
-			if (sscanf(buffer + 13, "%ld", &avail) != 1)
-				avail = -1;
-		}
+		for (size_t i = 0; i < LEN(fields); i++) {
+			size_t len = strlen(fields[i].key);
+			long  *val = (long *)((char *)m + fields[i].off);
 
-		if (total >= 0 && avail >= 0)
-			break;
+			if (strncmp(buffer, fields[i].key, len) == 0 &&
+			    sscanf(buffer + len, "%ld", val) != 1)
+				*val = -1;
+		}
 	}
 
 	fclose(fp);
 
-	if (total < 0 || avail < 0) {
+	if (m->total <= 0 || m->avail < 0) {
 		warn("Failed to parse MemTotal/MemAvailable");
 		return -1;
 	}
 
-	if (avail > total)
-		return 0;
+	if (m->avail > m->total)
+		m->avail = m->total;
 
-	return total - avail;
+	return 0;
+}
+
+static double
+gib(const long kib)
+{
+	return (double)kib / 1024.0 / 1024.0;
 }
 
 static void
-on_right(void *ctx)
+task_manager(void *ctx, const char *arg)
 {
 	(void)ctx;
+	(void)arg;
 	execute_term((char **)args_task_manager);
 }
 
 int
-main(void)
+main(int argc, char *argv[])
 {
-	static const struct Button buttons[] = {
-		{ 3, on_right },
+	static const struct Action actions[] = {
+		{ "task-manager", 3, task_manager, "open the task manager" },
 	};
 
-	long used_kib;
-	char text[32];
-	char rich[64];
+	const struct Action *act;
+	struct Meminfo       m;
+	char                 text[32];
+	char                 rich[64];
+	char                 tip[128] = "";
+	int                  pct = NO_PERCENT;
 
 	set_name("statusblocks-memory");
 
-	dispatch(buttons, LEN(buttons), NULL);
+	if ((act = getaction(actions, LEN(actions), argc, argv))) {
+		runaction(act, NULL, argc, argv);
+		return 0;
+	}
 
-	used_kib = getmemoryusage_kib();
+	runaction(getbutton(actions, LEN(actions)), NULL, argc, argv);
 
-	if (used_kib < 0)
+	if (getmeminfo(&m) < 0) {
 		snprintf(text, sizeof(text), "--");
-	else
-		snprintf(text, sizeof(text), "%.1fGiB", (double)used_kib / 1024.0 / 1024.0);
+	} else {
+		long used = m.total - m.avail;
+
+		pct = (int)(used * 100 / m.total);
+		snprintf(text, sizeof(text), "%.1fGiB", gib(used));
+		snprintf(tip, sizeof(tip), "Memory: %.1f / %.1f GiB (%d%%)",
+		         gib(used), gib(m.total), pct);
+
+		if (m.swaptotal > 0 && m.swapfree >= 0) {
+			size_t len = strlen(tip);
+
+			snprintf(tip + len, sizeof(tip) - len, "\nSwap:   %.1f / %.1f GiB",
+			         gib(m.swaptotal - m.swapfree), gib(m.swaptotal));
+		}
+	}
 
 	snprintf(rich, sizeof(rich), "%s %s", icon_memory, text);
-	emit("mem", rich, text);
+	output(&(struct Output){ "mem", rich, text, tip[0] ? tip : NULL, pct });
 
 	return 0;
 }

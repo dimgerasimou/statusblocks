@@ -507,63 +507,213 @@ getpidof(const char *process)
 	return ret;
 }
 
-void
-dispatch(const struct Button *buttons, const size_t n, void *ctx)
+static void
+listactions(FILE *fp, const struct Action *acts, const size_t n)
 {
-	const char *env;
-	int         want;
-
-	if (!buttons || n == 0)
-		return;
-
-	env = getenv("BLOCK_BUTTON");
-	if (!env || !*env)
-		return;
-
-	want = atoi(env);
+	fprintf(fp, "usage: %s [action [arg]]\n", get_name());
 
 	for (size_t i = 0; i < n; i++) {
-		if (buttons[i].button == want) {
-			if (buttons[i].handler)
-				buttons[i].handler(ctx);
-			return;
-		}
+		if (!acts[i].name)
+			continue;
+		fprintf(fp, "  %-16s%s", acts[i].name, acts[i].help ? acts[i].help : "");
+		if (acts[i].button)
+			fprintf(fp, " (button %d)", acts[i].button);
+		fputc('\n', fp);
 	}
 }
 
-static size_t
-addfield(char *buf, size_t sz, size_t n, const char *key, const char *val)
+const struct Action *
+getaction(const struct Action *acts, const size_t n, const int argc, char **argv)
 {
-	if (n && n < sz - 1)
-		buf[n++] = '\t';
-	for (; *key && n < sz - 1; key++)
-		buf[n++] = *key;
-	for (; val && *val && n < sz - 1; val++)
-		buf[n++] = (*val == '\t' || *val == '\n') ? ' ' : *val;
-	buf[n] = '\0';
-	return n;
+	const char *want;
+
+	if (argc < 2 || !argv[1])
+		return NULL;
+
+	want = argv[1];
+
+	if (!strcmp(want, "help") || !strcmp(want, "-h") || !strcmp(want, "--help")) {
+		listactions(stdout, acts, n);
+		exit(0);
+	}
+
+	for (size_t i = 0; i < n; i++)
+		if (acts[i].name && !strcmp(acts[i].name, want))
+			return &acts[i];
+
+	fprintf(stderr, "%s: unknown action '%s'\n", get_name(), want);
+	listactions(stderr, acts, n);
+	exit(2);
+}
+
+const struct Action *
+getbutton(const struct Action *acts, const size_t n)
+{
+	const char *env = getenv("BLOCK_BUTTON");
+	int         want;
+
+	if (!env || !*env)
+		return NULL;
+
+	want = atoi(env);
+	if (want <= 0)
+		return NULL;
+
+	for (size_t i = 0; i < n; i++)
+		if (acts[i].button == want)
+			return &acts[i];
+
+	return NULL;
+}
+
+void
+runaction(const struct Action *act, void *ctx, const int argc, char **argv)
+{
+	if (act && act->fn)
+		act->fn(ctx, argc > 2 ? argv[2] : NULL);
+}
+
+/* A JSON writer over a fixed buffer; 'ok' drops to 0 on overflow. */
+struct Json {
+	char  *buf;
+	size_t sz;
+	size_t n;
+	int    ok;
+};
+
+static void
+jsonraw(struct Json *j, const char *s, size_t len)
+{
+	if (!j->ok || len >= j->sz - j->n) {
+		j->ok = 0;
+		return;
+	}
+	memcpy(j->buf + j->n, s, len);
+	j->n += len;
+	j->buf[j->n] = '\0';
+}
+
+static void
+jsonstr(struct Json *j, const char *key, const char *val)
+{
+	char esc[8];
+
+	if (!val)
+		return;
+
+	jsonraw(j, j->n > 1 ? ",\"" : "\"", j->n > 1 ? 2 : 1);
+	jsonraw(j, key, strlen(key));
+	jsonraw(j, "\":\"", 3);
+
+	for (const unsigned char *p = (const unsigned char *)val; *p; p++) {
+		switch (*p) {
+		case '"':  jsonraw(j, "\\\"", 2); break;
+		case '\\': jsonraw(j, "\\\\", 2); break;
+		case '\n': jsonraw(j, "\\n", 2);  break;
+		case '\t': jsonraw(j, "\\t", 2);  break;
+		case '\r': jsonraw(j, "\\r", 2);  break;
+		default:
+			if (*p < 0x20) {
+				snprintf(esc, sizeof(esc), "\\u%04x", *p);
+				jsonraw(j, esc, 6);
+			} else {
+				jsonraw(j, (const char *)p, 1);
+			}
+		}
+	}
+
+	jsonraw(j, "\"", 1);
+}
+
+static void
+jsonline(struct Json *j, const struct Output *o, const int tooltip)
+{
+	char num[32];
+
+	j->n  = 0;
+	j->ok = 1;
+	j->buf[0] = '\0';
+
+	jsonraw(j, "{", 1);
+	jsonstr(j, "text", o->text ? o->text : "");
+	jsonstr(j, "alt", o->alt ? o->alt : "");
+	if (o->cls && *o->cls)
+		jsonstr(j, "class", o->cls);
+	if (tooltip && o->tooltip)
+		jsonstr(j, "tooltip", o->tooltip);
+	if (o->percentage >= 0) {
+		int len = snprintf(num, sizeof(num), ",\"percentage\":%d", o->percentage);
+		jsonraw(j, num, (size_t)len);
+	}
+	jsonraw(j, "}", 1);
+}
+
+void
+output(const struct Output *o)
+{
+	static char last[8192];
+	char        line[sizeof(last)];
+	struct Json j = { line, sizeof(line), 0, 1 };
+
+	jsonline(&j, o, 1);
+	if (!j.ok) {
+		/* A huge tooltip must not cost the bar its text. */
+		warn("output line too long, dropping the tooltip");
+		jsonline(&j, o, 0);
+		if (!j.ok) {
+			warn("output line too long");
+			return;
+		}
+	}
+
+	/* A persistent block reports every event; only changes reach the bar. */
+	if (!strcmp(line, last))
+		return;
+	memcpy(last, line, j.n + 1);
+
+	puts(line);
+	fflush(stdout);
 }
 
 void
 emit(const char *cls, const char *rich, const char *plain)
 {
-	static char last[1024];
-	char        line[sizeof(last)];
-	size_t      n = 0;
+	const struct Output o = { cls, rich, plain, NULL, NO_PERCENT };
 
-	line[0] = '\0';
-	if (cls && *cls)
-		n = addfield(line, sizeof(line), n, "class=", cls);
-	n = addfield(line, sizeof(line), n, "rich=", rich);
-	addfield(line, sizeof(line), n, "plain=", plain);
+	output(&o);
+}
 
-	/* A persistent block reports every event; only changes reach the bar. */
-	if (!strcmp(line, last))
-		return;
-	strcpy(last, line);
+char *
+markup_escape(char *out, const size_t outsz, const char *s)
+{
+	size_t n = 0;
 
-	puts(line);
-	fflush(stdout);
+	if (!outsz)
+		return out;
+
+	for (; s && *s; s++) {
+		const char *rep;
+		char        c[2] = { *s, '\0' };
+		size_t      len;
+
+		switch (*s) {
+		case '&':  rep = "&amp;";  break;
+		case '<':  rep = "&lt;";   break;
+		case '>':  rep = "&gt;";   break;
+		case '"':  rep = "&quot;"; break;
+		case '\'': rep = "&apos;"; break;
+		default:   rep = c;        break;
+		}
+
+		len = strlen(rep);
+		if (len >= outsz - n)
+			break;
+		memcpy(out + n, rep, len);
+		n += len;
+	}
+
+	out[n] = '\0';
+	return out;
 }
 
 int

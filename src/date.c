@@ -286,37 +286,47 @@ cal_heading(char *buf, const size_t bufsz, const int m, const int y)
 	return 0;
 }
 
-static void
-on_left(void *ctx)
+/*
+ * Renders this month's calendar: 'head' gets the centred "<Month> <year>"
+ * line and 'body' the Pango-marked grid. Returns 0 on success.
+ */
+static int
+calendar(const struct tm *lt, char *head, const size_t headsz,
+         char *body, const size_t bodysz)
 {
-	struct tm *lt = NULL;
-	const char *accent;
-	char        body[CAL_SIZE];
-	char        head[HEAD_SIZE];
-	time_t      ct = 0;
+	const char *accent = getenv("BLOCK_CLR_CAL");
+
+	if (!accent)
+		accent = cal_clr_fallback;
+
+	if (cal_render(body, bodysz, accent, lt->tm_mday, lt->tm_wday,
+	               lt->tm_mon, lt->tm_year + 1900, calendar_week_start) != 0 ||
+	    cal_heading(head, headsz, lt->tm_mon, lt->tm_year + 1900) != 0) {
+		warn("failed to render calendar");
+		return 1;
+	}
+
+	return 0;
+}
+
+static void
+show_calendar(void *ctx, const char *arg)
+{
+	char       body[CAL_SIZE];
+	char       head[HEAD_SIZE];
+	struct tm  lt;
+	time_t     ct = time(NULL);
 
 	(void)ctx;
+	(void)arg;
 
-	ct = time(NULL);
-	lt = localtime(&ct);
-	if (!lt) {
+	if (!localtime_r(&ct, &lt)) {
 		warn("localtime:");
 		return;
 	}
 
-	accent = getenv("BLOCK_CLR_CAL");
-	if (!accent)
-		accent = cal_clr_fallback;
-
-	if (cal_render(body, sizeof(body), accent, lt->tm_mday,
-	               lt->tm_wday, lt->tm_mon, lt->tm_year + 1900,
-	               calendar_week_start) != 0 ||
-	    cal_heading(head, sizeof(head), lt->tm_mon, lt->tm_year + 1900) != 0) {
-		warn("failed to render calendar");
-		return;
-	}
-
-	notify(head, body, "calendar");
+	if (calendar(&lt, head, sizeof(head), body, sizeof(body)) == 0)
+		notify(head, body, "calendar");
 }
 
 static void
@@ -326,39 +336,55 @@ show(void)
 	struct tm       lt;
 	char            text[32];
 	char            rich[64];
+	char            head[HEAD_SIZE];
+	char            body[CAL_SIZE];
+	char            tip[HEAD_SIZE + CAL_SIZE + 16];
+	int             havetip = 0;
 
 	/* time() reads a coarse clock that can still be in the previous
 	 * day right after main() wakes at midnight. */
 	clock_gettime(CLOCK_REALTIME, &ts);
 	if (localtime_r(&ts.tv_sec, &lt)) {
 		snprintf(text, sizeof(text), "%02d/%02d", lt.tm_mday, lt.tm_mon + 1);
+		/* Monospace, or the columns do not line up. */
+		if (calendar(&lt, head, sizeof(head), body, sizeof(body)) == 0) {
+			int n = snprintf(tip, sizeof(tip), "<tt><b>%s</b>\n%s</tt>", head, body);
+
+			havetip = n > 0 && (size_t)n < sizeof(tip);
+		}
 	} else {
 		warn("localtime:");
 		snprintf(text, sizeof(text), "--/--");
 	}
 
 	snprintf(rich, sizeof(rich), "%s %s", icon_date, text);
-	emit("date", rich, text);
+	output(&(struct Output){ "date", rich, text, havetip ? tip : NULL, NO_PERCENT });
 }
 
 int
-main(void)
+main(int argc, char *argv[])
 {
-	static const struct Button buttons[] = {
-		{ 1, on_left },
+	static const struct Action actions[] = {
+		{ "calendar", 1, show_calendar, "show this month's calendar as a notification" },
 	};
 
-	struct timespec next = { 0, 0 };
-	struct tm       lt;
-	time_t          now;
+	const struct Action *act;
+	struct timespec      next = { 0, 0 };
+	struct tm            lt;
+	time_t               now;
 
 	set_name("statusblocks-date");
 
 	/* Month and weekday names in the calendar follow the user's locale. */
 	setlocale(LC_TIME, "");
 
+	if ((act = getaction(actions, LEN(actions), argc, argv))) {
+		runaction(act, NULL, argc, argv);
+		return 0;
+	}
+
 	if (!persistent()) {
-		dispatch(buttons, LEN(buttons), NULL);
+		runaction(getbutton(actions, LEN(actions)), NULL, argc, argv);
 		show();
 		return 0;
 	}

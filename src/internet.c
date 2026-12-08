@@ -34,9 +34,10 @@ static void comapp(NMDevice *dev, GString *str);
 static void ethapp(NMDevice *dev, GString *str);
 static unsigned int getactive(NMClient *c, NMDeviceWifi **wdev, NMAccessPoint **wap);
 static void nminit(NMClient **c);
+static GString *devinfo(NMClient *c, const int markup);
 static void printinfo(NMClient *c, const int ind);
 static void togglewifi(NMClient *client);
-static void wifiapp(NMDevice *dev, GString *str);
+static void wifiapp(NMDevice *dev, GString *str, const int markup);
 
 static inline unsigned int
 clampstate(unsigned int s)
@@ -114,33 +115,57 @@ struct Context {
 };
 
 static void
-on_left(void *ctx)
+info(void *ctx, const char *arg)
 {
 	const struct Context *c = ctx;
 
+	(void)arg;
 	printinfo(c->client, c->icind);
 }
 
 static void
-on_right(void *ctx)
+toggle_wifi(void *ctx, const char *arg)
 {
 	const struct Context *c = ctx;
 
+	(void)arg;
+	togglewifi(c->client);
+}
+
+static void
+connect_wifi(void *ctx, const char *arg)
+{
+	char path[PATH_MAX];
+
+	(void)ctx;
+	(void)arg;
+
+	if (envexpand(path_wifi_connect, path, sizeof(path)) == 0)
+		executepath(path, (char **)args_wifi_connect);
+}
+
+static void
+tui(void *ctx, const char *arg)
+{
+	(void)ctx;
+	(void)arg;
+	execute_term((char **)args_tui_internet);
+}
+
+static void
+menu(void *ctx, const char *arg)
+{
 	switch (getxmenuopt(menu_internet)) {
 	case 0:
-		togglewifi(c->client);
+		toggle_wifi(ctx, arg);
 		break;
 
-	case 1: {
-		char path[PATH_MAX];
-
-		if (envexpand(path_wifi_connect, path, sizeof(path)) == 0)
-			executepath(path, (char **)args_wifi_connect);
+	case 1:
+		connect_wifi(ctx, arg);
 		break;
-	}
 
 	case 2:
-		execute_term((char **)args_tui_internet);
+		tui(ctx, arg);
 		break;
 
 	default:
@@ -220,38 +245,35 @@ nminit(NMClient **c)
 	/* If nm_client_new failed, *c will be NULL. Caller already checks. */
 }
 
-static void
-printinfo(NMClient *c, const int ind)
+/*
+ * Describes every Ethernet and Wi-Fi device; NULL if there are none.
+ * 'markup' escapes the SSID for Pango. Free with g_string_free().
+ */
+static GString *
+devinfo(NMClient *c, const int markup)
 {
-	const GPtrArray *devarr;
-	unsigned int icind;
-	NMDevice *dev;
-	GString *str;
+	const GPtrArray *devarr = nm_client_get_devices(c);
+	GString         *str;
 
-	devarr = nm_client_get_devices(c);
-	icind = (unsigned int)(ind > 2 ? 2 : ind);
-
-	if (!devarr) {
-		notify("Network Devices Info", "No network devices detected", icons_internet_notif[0]);
-		return;
-	}
+	if (!devarr)
+		return NULL;
 
 	str = g_string_new("");
 
-	for (int i = 0; i < (int)devarr->len; i++) {
-		dev = g_ptr_array_index(devarr, i);
+	for (guint i = 0; i < devarr->len; i++) {
+		NMDevice *dev = g_ptr_array_index(devarr, i);
+
 		if (!dev)
 			continue;
 
-		int type = nm_device_get_device_type(dev);
-		switch (type) {
+		switch (nm_device_get_device_type(dev)) {
 		case NM_DEVICE_TYPE_ETHERNET:
 			ethapp(dev, str);
 			comapp(dev, str);
 			break;
 
 		case NM_DEVICE_TYPE_WIFI:
-			wifiapp(dev, str);
+			wifiapp(dev, str, markup);
 			comapp(dev, str);
 			break;
 
@@ -260,12 +282,29 @@ printinfo(NMClient *c, const int ind)
 		}
 	}
 
-	if (str->len <= 1)
-		notify("Network Devices Info", "No network devices detected", icons_internet_notif[icind]);
-	else
-		notify("Network Devices Info", str->str, icons_internet_notif[icind]);
+	/* Drop the blank line after the last device. */
+	while (str->len && str->str[str->len - 1] == '\n')
+		g_string_truncate(str, str->len - 1);
 
-	g_string_free(str, TRUE);
+	if (!str->len) {
+		g_string_free(str, TRUE);
+		return NULL;
+	}
+
+	return str;
+}
+
+static void
+printinfo(NMClient *c, const int ind)
+{
+	const unsigned int icind = (unsigned int)(ind > 2 ? 2 : ind);
+	GString           *str   = c ? devinfo(c, 0) : NULL;
+
+	notify("Network Devices Info", str ? str->str : "No network devices detected",
+	       icons_internet_notif[str ? icind : 0]);
+
+	if (str)
+		g_string_free(str, TRUE);
 }
 
 static void
@@ -280,7 +319,7 @@ togglewifi(NMClient *client)
 }
 
 static void
-wifiapp(NMDevice *dev, GString *str)
+wifiapp(NMDevice *dev, GString *str, const int markup)
 {
 	NMActiveConnection *ac;
 	NMAccessPoint *ap;
@@ -300,6 +339,8 @@ wifiapp(NMDevice *dev, GString *str)
 		return;
 	}
 
+	char esc[256];
+
 	ssid     = nm_access_point_get_ssid(ap);
 	freq_mhz = nm_access_point_get_frequency(ap); /* MHz */
 	stren    = nm_access_point_get_strength(ap);
@@ -317,6 +358,9 @@ wifiapp(NMDevice *dev, GString *str)
 	/* Convert MHz -> GHz for display */
 	double freq_ghz = freq_mhz > 0 ? (freq_mhz / 1000.0) : 0.0;
 
+	if (markup)
+		ssid_disp = markup_escape(esc, sizeof(esc), ssid_disp);
+
 	g_string_append_printf(str,
 		"Wifi\n"
 		"SSID: %s\n"
@@ -330,9 +374,18 @@ wifiapp(NMDevice *dev, GString *str)
 static void
 show(NMClient *c)
 {
-	unsigned int state = c ? clampstate(getactive(c, NULL, NULL)) : 7;
+	NMAccessPoint *ap    = NULL;
+	unsigned int   state = c ? clampstate(getactive(c, NULL, &ap)) : 7;
+	GString       *tip   = c ? devinfo(c, 1) : NULL;
 
-	emit(icon_colors[state], icons_internet[state], ascii_internet[state]);
+	output(&(struct Output){
+		icon_colors[state], icons_internet[state], ascii_internet[state],
+		tip ? tip->str : (c ? "No network devices" : "NetworkManager is not running"),
+		ap ? (int)nm_access_point_get_strength(ap) : NO_PERCENT,
+	});
+
+	if (tip)
+		g_string_free(tip, TRUE);
 }
 
 struct Watch {
@@ -367,7 +420,7 @@ rebind(struct Watch *w, gpointer obj, const char *signal, NMClient *client)
 static void
 changed(GObject *obj, GParamSpec *pspec, gpointer client)
 {
-	static struct Watch wdev, wap;
+	static struct Watch wac, wdev, wap;
 	NMDeviceWifi       *dev;
 	NMAccessPoint      *ap;
 
@@ -375,6 +428,9 @@ changed(GObject *obj, GParamSpec *pspec, gpointer client)
 	(void)pspec;
 
 	getactive(client, &dev, &ap);
+	/* Addresses arrive after the connection itself, so the tooltip
+	 * follows the primary connection's IP configs and state too. */
+	rebind(&wac, nm_client_get_primary_connection(client), "notify", client);
 	rebind(&wdev, dev, "notify::" NM_DEVICE_WIFI_ACTIVE_ACCESS_POINT, client);
 	rebind(&wap, ap, "notify::" NM_ACCESS_POINT_STRENGTH, client);
 
@@ -411,28 +467,42 @@ watch(void)
 }
 
 int
-main(void)
+main(int argc, char *argv[])
 {
-	static const struct Button buttons[] = {
-		{ 1, on_left },
-		{ 3, on_right },
+	static const struct Action actions[] = {
+		{ "info",        1, info,         "notify addresses, SSID and signal" },
+		{ "menu",        3, menu,         "xmenu with the actions below" },
+		{ "toggle-wifi", 0, toggle_wifi,  "turn Wi-Fi on or off" },
+		{ "connect",     0, connect_wifi, "run the Wi-Fi connect script" },
+		{ "tui",         0, tui,          "open nmtui in a terminal" },
 	};
 
-	struct Context c = { NULL, 0 };
+	const struct Action *act;
+	struct Context       c = { NULL, 0 };
 
 	set_name("statusblocks-internet");
 
-	if (persistent())
+	act = getaction(actions, LEN(actions), argc, argv);
+
+	if (!act && persistent())
 		return watch();
+
+	if (!act)
+		act = getbutton(actions, LEN(actions));
 
 	nminit(&c.client);
 
 	if (c.client) {
 		c.icind = (int)clampstate(getactive(c.client, NULL, NULL));
-		dispatch(buttons, LEN(buttons), &c);
+		runaction(act, &c, argc, argv);
+	} else if (act && (act->fn == connect_wifi || act->fn == tui)) {
+		/* These two do not need NetworkManager's client. */
+		runaction(act, &c, argc, argv);
 	}
 
-	show(c.client);
+	/* A subcommand prints nothing: its caller is not a bar. */
+	if (argc < 2)
+		show(c.client);
 
 	if (c.client)
 		g_object_unref(c.client);

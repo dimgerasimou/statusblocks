@@ -194,12 +194,27 @@ getcounts(struct Updates *u)
 	refresh(u);
 }
 
+/* Per-source counts, shared by the tooltip and the notification. */
 static void
-on_left(void *ctx)
+details(const struct Updates *u, char *buf, const size_t bufsz)
+{
+	int n = snprintf(buf, bufsz,
+	                 "%s %s: %d\n"
+	                 "%s %s: %d",
+	                 icon_updates_primary, label_updates_primary, u->primary,
+	                 icon_updates_secondary, label_updates_secondary, u->secondary);
+
+	if (n < 0 || (size_t)n >= bufsz)
+		warn("update details truncated");
+}
+
+static void
+info(void *ctx, const char *arg)
 {
 	struct Updates *u = ctx;
 	char            body[BODY_SIZE];
-	int             n;
+
+	(void)arg;
 
 	/* An explicit click is a request for current numbers, so bypass the cache. */
 	refresh(u);
@@ -209,22 +224,22 @@ on_left(void *ctx)
 		return;
 	}
 
-	n = snprintf(body, sizeof(body),
-	             "%s %s: %d\n"
-	             "%s %s: %d",
-	             icon_updates_primary, label_updates_primary, u->primary,
-	             icon_updates_secondary, label_updates_secondary, u->secondary);
-
-	if (n < 0 || (size_t)n >= sizeof(body))
-		warn("notification body truncated");
-
+	details(u, body, sizeof(body));
 	notify("Packages", body, "tux");
 }
 
 static void
-on_right(void *ctx)
+recount(void *ctx, const char *arg)
+{
+	(void)arg;
+	refresh(ctx);
+}
+
+static void
+upgrade(void *ctx, const char *arg)
 {
 	(void)ctx;
+	(void)arg;
 	execute_term((char **)args_update_cmd);
 }
 
@@ -233,6 +248,7 @@ show(const struct Updates *u)
 {
 	char rich[64] = "";
 	char plain[64] = "";
+	char tip[BODY_SIZE] = "";
 
 	if (u->primary > 0 || u->secondary > 0) {
 		int total = u->primary + u->secondary;
@@ -244,9 +260,11 @@ show(const struct Updates *u)
 			snprintf(rich, sizeof(rich), "%s", icon_updates);
 			snprintf(plain, sizeof(plain), "%s", ascii_updates);
 		}
+
+		details(u, tip, sizeof(tip));
 	}
 
-	emit("sys_pkg", rich, plain);
+	output(&(struct Output){ "sys_pkg", rich, plain, tip[0] ? tip : NULL, NO_PERCENT });
 }
 
 /*
@@ -332,21 +350,28 @@ watch(void)
 }
 
 int
-main(void)
+main(int argc, char *argv[])
 {
-	static const struct Button buttons[] = {
-		{ 1, on_left },
-		{ 3, on_right },
+	static const struct Action actions[] = {
+		{ "info",    1, info,    "recount and notify the per-source counts" },
+		{ "upgrade", 3, upgrade, "open a terminal running the system upgrade" },
+		{ "refresh", 0, recount, "recount, bypassing the cache" },
 	};
 
-	struct Updates u = { -1, -1 };
+	const struct Action *act;
+	struct Updates       u = { -1, -1 };
 
 	set_name("statusblocks-updates");
+
+	if ((act = getaction(actions, LEN(actions), argc, argv))) {
+		runaction(act, &u, argc, argv);
+		return 0;
+	}
 
 	if (persistent())
 		return watch();
 
-	dispatch(buttons, LEN(buttons), &u);
+	runaction(getbutton(actions, LEN(actions)), &u, argc, argv);
 
 	if (u.primary < 0 || u.secondary < 0)
 		getcounts(&u);
