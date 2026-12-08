@@ -17,16 +17,15 @@ notification centre's buttons or a keybind. They are configured in a single
 
 | Block | Shows | Tooltip | Actions (button) | Needs |
 |---|---|---|---|---|
-| `time` | `HH:MM` | full date | — | — |
-| `date` | day and month | this month's calendar | `calendar` (L) | — |
+| `clock` | time and date, strftime formats from `config.h` | full date and this month's calendar | `calendar` (L) | — |
 | `battery` | charge level and state | capacity, status, time left, power profile, GPU | `info` (L) | — |
 | `memory` | memory in use | memory and swap | `task-manager` (R) | htop |
 | `updates` | pending updates, hidden when there are none | per-source counts | `info` (L) · `upgrade` (R) · `refresh` | package manager |
 | `kernel` | kernel release | full release | — | — |
-| `volume` | volume, muted state | default sink and source | `info` (L) · `equalizer` (M) · `mute` (R) · `up`/`down` (scroll) · `mute-mic` | libpulse |
+| `volume` | volume, muted state | default sink and source | `info` (L) · `mute-mic` (M) · `mute` (R) · `up`/`down` (scroll) | libpulse |
 | `keyboard` | current layout | keymap name | `next` (L) · `prev` | Hyprland, or X |
 | `bluetooth` | adapter state | adapter state | `tui` (L) · `toggle` (M) | bluez, bluetuith |
-| `internet` | connection type, wifi strength | MAC, addresses, gateway, SSID, signal | `info` (L) · `menu` (R) · `toggle-wifi` · `connect` · `tui` | NetworkManager, xmenu for `menu` |
+| `internet` | connection type, wifi strength | connection or SSID, signal and band, IPv4 | `info` (L) · `menu` (R) · `toggle-wifi` · `connect` · `tui` | NetworkManager, xmenu for `menu` |
 | `power` | a button | — | `menu` (L) · `shutdown` · `reboot` · `logout` · `lock` · `restart-bar` · `gpu-profile <mode>` · `power-profile <mode>` · `clip-pause [s]` · `clip-clear` | xmenu for `menu`, slock |
 
 `<block> help` lists a block's actions. Actions run as subcommands act at
@@ -41,8 +40,8 @@ the click. Volume and layout changes are done by the blocks themselves.
 
 The `battery` block finds the battery itself, no path to configure. The `updates`
 block caches its update counts, so `checkupdates` and `paru` do not run on every
-refresh, and notices a package transaction immediately (see below). The calendar
-takes its month and day names from the locale.
+refresh, and notices a package transaction immediately (see below). The clock and
+its calendar take month and day names from the locale.
 
 ## Requirements
 
@@ -63,7 +62,7 @@ make install
 ```
 
 Installs to `~/.local/bin/statusblocks`. Override `PREFIX`, `BLOCKDIR` or
-`DESTDIR` as usual. `make time` builds one block; `BLOCKS="time date battery"`
+`DESTDIR` as usual. `make clock` builds one block; `BLOCKS="clock battery"`
 limits the set. `make KEYBOARD_X11=0` builds the keyboard block for Hyprland
 only, without libX11.
 
@@ -97,10 +96,10 @@ Changes made with `xrdb` show up immediately. In Waybar, `"format": "{}"`
 shows the icon form and `"format": "{alt}"` the ASCII one, and each class
 becomes a CSS class on the module, e.g. `#custom-volume.vol_mut`.
 
-The `date` block reads its calendar accent from `BLOCK_CLR_CAL`, which
+The `clock` block reads its calendar accent from `BLOCK_CLR_CAL`, which
 dwmasyncblocks exports, and falls back to `cal_clr_fallback` in `config.h`.
 
-Classes: `bat_crt` `bat_low` `bat_nrm` `bat_chg` `bt` `date` `net_nrm`
+Classes: `bat_crt` `bat_low` `bat_nrm` `bat_chg` `bt` `net_nrm`
 `net_err` `sys_pkg` `sys_nrm` `kbd` `mem` `pwr` `tim` `vol_nrm` `vol_mut`, and
 `cal` for the calendar.
 
@@ -160,11 +159,12 @@ abort while drawing: a failure warns on stderr and prints a placeholder,
 because a block that exits silently leaves stale text in the bar. Run a
 block by hand in a terminal to see those warnings, the bar discards them.
 
-`volume`, `keyboard`, `time`, `date`, `battery`, `bluetooth`, `updates` and
+`volume`, `keyboard`, `clock`, `battery`, `bluetooth`, `updates` and
 `internet` can also run persistently: with `BLOCK_PERSIST=1` they stay
 running and print a line on every change. Volume subscribes to the sound
 server; keyboard follows Hyprland's `activelayout` events, or XKB layout
-events under X; time and date sleep until the next minute and midnight;
+events under X; clock sleeps until the next minute (or second, if its
+format shows seconds);
 battery listens for kernel `power_supply` uevents (and rechecks every
 minute, since not every battery reports capacity steps); bluetooth follows
 BlueZ's adapter signals; updates watches the package database and its own

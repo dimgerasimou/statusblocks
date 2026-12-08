@@ -1,5 +1,11 @@
 /* See LICENSE file for copyright and license details. */
 
+/*
+ * Time and date in one block. The bar text, its plain form and the tooltip
+ * are strftime(3) formats from config.h; the tooltip can carry this month's
+ * calendar, which a click also sends as a notification.
+ */
+
 #define _POSIX_C_SOURCE 200809L
 
 #include <errno.h>
@@ -9,7 +15,7 @@
 #include <string.h>
 #include <time.h>
 
-#define DATE_C
+#define CLOCK_C
 #define HEAD_SIZE 64
 #define CAL_SIZE  2048
 #define LEN(a)    (sizeof(a) / sizeof((a)[0]))
@@ -329,36 +335,67 @@ show_calendar(void *ctx, const char *arg)
 		notify(head, body, "calendar");
 }
 
+/*
+ * Formats 'fmt' into 'out'; an empty or failed result leaves "". The
+ * formats come from config.h, so -Wformat-nonliteral has nothing to check.
+ */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
 static void
-show(void)
+format(char *out, const size_t outsz, const char *fmt, const struct tm *lt)
 {
-	struct timespec ts;
-	struct tm       lt;
-	char            text[32];
-	char            rich[64];
-	char            head[HEAD_SIZE];
-	char            body[CAL_SIZE];
-	char            tip[HEAD_SIZE + CAL_SIZE + 16];
-	int             havetip = 0;
+	if (!fmt || !*fmt || strftime(out, outsz, fmt, lt) == 0)
+		out[0] = '\0';
+}
+#pragma GCC diagnostic pop
 
-	/* time() reads a coarse clock that can still be in the previous
-	 * day right after main() wakes at midnight. */
-	clock_gettime(CLOCK_REALTIME, &ts);
-	if (localtime_r(&ts.tv_sec, &lt)) {
-		snprintf(text, sizeof(text), "%02d/%02d", lt.tm_mday, lt.tm_mon + 1);
-		/* Monospace, or the columns do not line up. */
-		if (calendar(&lt, head, sizeof(head), body, sizeof(body)) == 0) {
-			int n = snprintf(tip, sizeof(tip), "<tt><b>%s</b>\n%s</tt>", head, body);
+static void
+show(const struct tm *lt)
+{
+	char text[128], rich[192], alt[128];
+	char line[256], body[CAL_SIZE], head[HEAD_SIZE];
+	char tip[sizeof(line) + HEAD_SIZE + CAL_SIZE + 32] = "";
+	char esc[sizeof(line) * 6];
+	size_t off = 0;
 
-			havetip = n > 0 && (size_t)n < sizeof(tip);
-		}
-	} else {
-		warn("localtime:");
-		snprintf(text, sizeof(text), "--/--");
+	if (!lt) {
+		emit("tim", "--:--", "--:--");
+		return;
 	}
 
-	snprintf(rich, sizeof(rich), "%s %s", icon_date, text);
-	output(&(struct Output){ "date", rich, text, havetip ? tip : NULL, NO_PERCENT });
+	format(text, sizeof(text), clock_format, lt);
+	format(alt, sizeof(alt), clock_ascii_format, lt);
+	if (!alt[0])
+		snprintf(alt, sizeof(alt), "%s", text);
+	snprintf(rich, sizeof(rich), "%s%s%s", icon_clock, *icon_clock ? " " : "", text);
+
+	/* The tooltip is markup: the formatted line is escaped, the calendar
+	 * already is markup, and monospace keeps its columns straight. */
+	format(line, sizeof(line), clock_tooltip_format, lt);
+	if (line[0]) {
+		int n = snprintf(tip, sizeof(tip), "<b>%s</b>", markup_escape(esc, sizeof(esc), line));
+		off = n > 0 ? (size_t)n : 0;
+	}
+	if (clock_tooltip_calendar && off < sizeof(tip) &&
+	    calendar(lt, head, sizeof(head), body, sizeof(body)) == 0)
+		snprintf(tip + off, sizeof(tip) - off, "%s<tt>%s\n%s</tt>",
+		         off ? "\n\n" : "", head, body);
+
+	output(&(struct Output){ "tim", rich, alt, tip[0] ? tip : NULL, NO_PERCENT });
+}
+
+/* Seconds in any of the formats need a wake-up every second. */
+static int
+needseconds(void)
+{
+	static const char *const secs[] = { "%S", "%T", "%r", "%c", "%s", "%X", "%+" };
+	const char *const fmts[] = { clock_format, clock_ascii_format };
+
+	for (size_t i = 0; i < LEN(fmts); i++)
+		for (size_t j = 0; j < LEN(secs); j++)
+			if (fmts[i] && strstr(fmts[i], secs[j]))
+				return 1;
+	return 0;
 }
 
 int
@@ -369,13 +406,13 @@ main(int argc, char *argv[])
 	};
 
 	const struct Action *act;
-	struct timespec      next = { 0, 0 };
+	struct timespec      ts;
 	struct tm            lt;
-	time_t               now;
+	time_t               step;
 
-	set_name("statusblocks-date");
+	set_name("statusblocks-clock");
 
-	/* Month and weekday names in the calendar follow the user's locale. */
+	/* Names of months and days follow the user's locale. */
 	setlocale(LC_TIME, "");
 
 	if ((act = getaction(actions, LEN(actions), argc, argv))) {
@@ -385,22 +422,26 @@ main(int argc, char *argv[])
 
 	if (!persistent()) {
 		runaction(getbutton(actions, LEN(actions)), NULL, argc, argv);
-		show();
+		clock_gettime(CLOCK_REALTIME, &ts);
+		show(localtime_r(&ts.tv_sec, &lt));
 		return 0;
 	}
 
+	step = needseconds() ? 1 : 60;
+
+	/*
+	 * An absolute CLOCK_REALTIME sleep to the next boundary also wakes
+	 * after suspend and when the clock is set, unlike a relative one.
+	 * The clock is read fresh after waking: time() is coarse and can
+	 * still be in the previous minute right at the boundary.
+	 */
 	for (;;) {
-		show();
+		clock_gettime(CLOCK_REALTIME, &ts);
+		show(localtime_r(&ts.tv_sec, &lt));
 
-		now = time(NULL);
-		if (!localtime_r(&now, &lt))
-			return 1;
-		lt.tm_mday++;
-		lt.tm_hour = lt.tm_min = lt.tm_sec = 0;
-		lt.tm_isdst = -1;
-		next.tv_sec = mktime(&lt);
-
-		while (clock_nanosleep(CLOCK_REALTIME, TIMER_ABSTIME, &next, NULL) == EINTR)
+		ts.tv_sec += step - ts.tv_sec % step;
+		ts.tv_nsec = 0;
+		while (clock_nanosleep(CLOCK_REALTIME, TIMER_ABSTIME, &ts, NULL) == EINTR)
 			;
 	}
 }

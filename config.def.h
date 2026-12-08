@@ -116,22 +116,36 @@ static const char *const icons_bluetooth[] = {
 #endif
 
 /* ============================================================
- * DATE BLOCK
+ * CLOCK BLOCK
  * ============================================================ */
-#ifdef DATE_C
+#ifdef CLOCK_C
+
+/*
+ * strftime(3) formats, in the user's locale. clock_format is the bar text,
+ * after icon_clock; clock_ascii_format its plain form ("" = the same text).
+ * Seconds in either (%S, %T, ...) make the block update every second
+ * instead of every minute. Examples: "%H:%M", "%a %d/%m %H:%M",
+ * "%d %b %I:%M %p".
+ */
+static const char clock_format[]       = "%H:%M";
+static const char clock_ascii_format[] = "";
+
+/* Icon shown before the text in icon mode; "" for none. */
+static const char icon_clock[] = "";
+
+/* Tooltip: a bold line in this format ("" for none), then, if enabled,
+ * this month's calendar. */
+static const char clock_tooltip_format[]   = "%A, %d %B %Y";
+static const unsigned int clock_tooltip_calendar = 1;
 
 /*
  * First column of the calendar, as a tm_wday value: 1 = Monday (most of
- * Europe), 0 = Sunday (US), 6 = Saturday. Month and weekday names come
- * from the locale, so run the date block under the locale you want.
+ * Europe), 0 = Sunday (US), 6 = Saturday.
  */
 static const int calendar_week_start = 1;
 
-/* Calendar accent, used when dwmblocks doesn't export BLOCK_CLR_CAL. */
+/* Calendar accent, used when dwmasyncblocks doesn't export BLOCK_CLR_CAL. */
 static const char cal_clr_fallback[] = "#F38BA8";
-
-/* Icon shown before the date in icon mode. */
-static const char icon_date[] = "";
 
 #endif
 
@@ -464,19 +478,6 @@ static const struct PowerProfileMode power_profile_modes[] = {
 #endif /* POWERPROFILE_C */
 
 /* ============================================================
- * TIME BLOCK
- * ============================================================ */
-#ifdef TIME_C
-
-/* Icon shown before the time in icon mode. */
-static const char icon_time[] = "";
-
-/* Tooltip, an strftime(3) format in the user\'s locale. */
-static const char tooltip_time_fmt[] = "%A, %d %B %Y";
-#endif
-
-
-/* ============================================================
  * VOLUME BLOCK
  * ============================================================ */
 #ifdef VOLUME_C
@@ -490,9 +491,6 @@ const unsigned int display_type = 0;
 
 /* Padding for volume string; boolean */
 const unsigned int volume_padding = 1;
-
-/* Audio equalizer application */
-const char *args_eqalizer[]        = {"easyeffects", NULL};
 
 /* Scroll step and the ceiling scrolling up stops at, in percent */
 const unsigned int volume_step = 5;

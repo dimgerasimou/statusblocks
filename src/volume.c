@@ -198,14 +198,6 @@ info(void *ctx, const char *arg)
 }
 
 static void
-equalizer(void *ctx, const char *arg)
-{
-	(void)ctx;
-	(void)arg;
-	execute((char **)args_eqalizer);
-}
-
-static void
 mute(void *ctx, const char *arg)
 {
 	(void)arg;
@@ -534,12 +526,11 @@ int
 main(int argc, char *argv[])
 {
 	static const struct Action actions[] = {
-		{ "info",      1, info,      "notify the default sink and source" },
-		{ "equalizer", 2, equalizer, "open the equalizer" },
-		{ "mute",      3, mute,      "toggle mute on the default sink" },
-		{ "up",        4, up,        "raise the volume one step" },
-		{ "down",      5, down,      "lower the volume one step" },
-		{ "mute-mic",  0, mute_mic,  "toggle mute on the default source" },
+		{ "info",     1, info,     "notify the default sink and source" },
+		{ "mute-mic", 2, mute_mic, "toggle mute on the default source" },
+		{ "mute",     3, mute,     "toggle mute on the default sink" },
+		{ "up",       4, up,       "raise the volume one step" },
+		{ "down",     5, down,     "lower the volume one step" },
 	};
 
 	const struct Action *act;

@@ -29,15 +29,10 @@ static const char *const icon_colors[] = {
 };
 
 
-/* function definitions */
-static void comapp(NMDevice *dev, GString *str);
-static void ethapp(NMDevice *dev, GString *str);
 static unsigned int getactive(NMClient *c, NMDeviceWifi **wdev, NMAccessPoint **wap);
 static void nminit(NMClient **c);
-static GString *devinfo(NMClient *c, const int markup);
-static void printinfo(NMClient *c, const int ind);
+static GString *summary(NMClient *c, const int markup);
 static void togglewifi(NMClient *client);
-static void wifiapp(NMDevice *dev, GString *str, const int markup);
 
 static inline unsigned int
 clampstate(unsigned int s)
@@ -48,67 +43,6 @@ clampstate(unsigned int s)
 	return s;
 }
 
-static void
-comapp(NMDevice *dev, GString *str)
-{
-	NMActiveConnection *ac;
-	const char *mac;
-
-	ac = nm_device_get_active_connection(dev);
-	if (!ac)
-		return;
-
-	mac = nm_device_get_hw_address(dev);
-	if (!mac || !*mac)
-		mac = "*unknown*";
-
-	/* IPv4 */
-	const char *ip4_addr = NULL;
-	const char *ip4_gw   = NULL;
-	NMIPConfig *ip4_cfg  = nm_active_connection_get_ip4_config(ac);
-	if (ip4_cfg) {
-		GPtrArray *a = nm_ip_config_get_addresses(ip4_cfg);
-		if (a && a->len >= 1) {
-			NMIPAddress *ip = g_ptr_array_index(a, 0);
-			if (ip)
-				ip4_addr = nm_ip_address_get_address(ip);
-		}
-		ip4_gw = nm_ip_config_get_gateway(ip4_cfg);
-	}
-
-	/* IPv6 */
-	const char *ip6_addr = NULL;
-	NMIPConfig *ip6_cfg  = nm_active_connection_get_ip6_config(ac);
-	if (ip6_cfg) {
-		GPtrArray *a = nm_ip_config_get_addresses(ip6_cfg);
-		if (a && a->len >= 1) {
-			NMIPAddress *ip = g_ptr_array_index(a, 0);
-			if (ip)
-				ip6_addr = nm_ip_address_get_address(ip);
-		}
-	}
-
-	if (!ip4_addr || !*ip4_addr) ip4_addr = "*none*";
-	if (!ip4_gw   || !*ip4_gw)   ip4_gw   = "*none*";
-	if (!ip6_addr || !*ip6_addr) ip6_addr = "*none*";
-
-	g_string_append_printf(str,
-		"MAC:  %s\n"
-		"IPv4: %s\n"
-		"Gate: %s\n"
-		"IPv6: %s\n\n",
-		mac, ip4_addr, ip4_gw, ip6_addr);
-}
-
-static void
-ethapp(NMDevice *dev, GString *str)
-{
-	if (!nm_device_get_active_connection(dev))
-		g_string_append(str, "Ethernet: Disconnected\n\n");
-	else
-		g_string_append(str, "Ethernet\n");
-}
-
 struct Context {
 	NMClient *client;
 	int       icind;
@@ -117,10 +51,14 @@ struct Context {
 static void
 info(void *ctx, const char *arg)
 {
-	const struct Context *c = ctx;
+	const struct Context *c   = ctx;
+	GString              *str = summary(c->client, 0);
+	const unsigned int    ind = (unsigned int)(c->icind > 2 ? 2 : c->icind);
 
 	(void)arg;
-	printinfo(c->client, c->icind);
+
+	notify("Network", str->str, icons_internet_notif[ind]);
+	g_string_free(str, TRUE);
 }
 
 static void
@@ -245,66 +183,71 @@ nminit(NMClient **c)
 	/* If nm_client_new failed, *c will be NULL. Caller already checks. */
 }
 
-/*
- * Describes every Ethernet and Wi-Fi device; NULL if there are none.
- * 'markup' escapes the SSID for Pango. Free with g_string_free().
- */
-static GString *
-devinfo(NMClient *c, const int markup)
+/* First address of an IP config, or NULL. */
+static const char *
+firstaddr(NMIPConfig *cfg)
 {
-	const GPtrArray *devarr = nm_client_get_devices(c);
-	GString         *str;
+	GPtrArray *a = cfg ? nm_ip_config_get_addresses(cfg) : NULL;
 
-	if (!devarr)
+	if (!a || a->len < 1)
 		return NULL;
-
-	str = g_string_new("");
-
-	for (guint i = 0; i < devarr->len; i++) {
-		NMDevice *dev = g_ptr_array_index(devarr, i);
-
-		if (!dev)
-			continue;
-
-		switch (nm_device_get_device_type(dev)) {
-		case NM_DEVICE_TYPE_ETHERNET:
-			ethapp(dev, str);
-			comapp(dev, str);
-			break;
-
-		case NM_DEVICE_TYPE_WIFI:
-			wifiapp(dev, str, markup);
-			comapp(dev, str);
-			break;
-
-		default:
-			break;
-		}
-	}
-
-	/* Drop the blank line after the last device. */
-	while (str->len && str->str[str->len - 1] == '\n')
-		g_string_truncate(str, str->len - 1);
-
-	if (!str->len) {
-		g_string_free(str, TRUE);
-		return NULL;
-	}
-
-	return str;
+	return nm_ip_address_get_address(g_ptr_array_index(a, 0));
 }
 
-static void
-printinfo(NMClient *c, const int ind)
+/*
+ * The primary connection in a few lines: its name, for Wi-Fi the signal
+ * and band, and its IPv4 address. 'markup' escapes the names for Pango.
+ * Free with g_string_free().
+ */
+static GString *
+summary(NMClient *c, const int markup)
 {
-	const unsigned int icind = (unsigned int)(ind > 2 ? 2 : ind);
-	GString           *str   = c ? devinfo(c, 0) : NULL;
+	NMActiveConnection *ac;
+	NMAccessPoint      *ap = NULL;
+	GString            *str = g_string_new("");
+	const char         *id, *ip4;
+	char               *ssid = NULL;
+	char                esc[256];
 
-	notify("Network Devices Info", str ? str->str : "No network devices detected",
-	       icons_internet_notif[str ? icind : 0]);
+	if (!c) {
+		g_string_append(str, "NetworkManager is not running");
+		return str;
+	}
 
-	if (str)
-		g_string_free(str, TRUE);
+	if (!(ac = nm_client_get_primary_connection(c))) {
+		g_string_append(str, "Disconnected");
+		return str;
+	}
+
+	getactive(c, NULL, &ap);
+
+	if (ap) {
+		GBytes *raw = nm_access_point_get_ssid(ap);
+
+		if (raw)
+			ssid = nm_utils_ssid_to_utf8(g_bytes_get_data(raw, NULL),
+			                             g_bytes_get_size(raw));
+	}
+
+	id = ssid && *ssid ? ssid : nm_active_connection_get_id(ac);
+	if (!id || !*id)
+		id = "Connected";
+	g_string_append(str, markup ? markup_escape(esc, sizeof(esc), id) : id);
+	g_free(ssid);
+
+	if (ap) {
+		guint32 mhz = nm_access_point_get_frequency(ap);
+
+		g_string_append_printf(str, "\nSignal %u%%", nm_access_point_get_strength(ap));
+		if (mhz)
+			g_string_append_printf(str, " · %.1f GHz", mhz / 1000.0);
+	}
+
+	ip4 = firstaddr(nm_active_connection_get_ip4_config(ac));
+	if (ip4)
+		g_string_append_printf(str, "\nIPv4 %s", ip4);
+
+	return str;
 }
 
 static void
@@ -319,73 +262,18 @@ togglewifi(NMClient *client)
 }
 
 static void
-wifiapp(NMDevice *dev, GString *str, const int markup)
-{
-	NMActiveConnection *ac;
-	NMAccessPoint *ap;
-	GBytes *ssid;
-	guint32 freq_mhz;
-	guint8 stren;
-
-	ac = nm_device_get_active_connection(dev);
-	if (!ac) {
-		g_string_append(str, "Wifi: Disconnected\n\n");
-		return;
-	}
-
-	ap = nm_device_wifi_get_active_access_point(NM_DEVICE_WIFI(dev));
-	if (!ap) {
-		g_string_append(str, "Wifi: Connected (AP unknown)\n\n");
-		return;
-	}
-
-	char esc[256];
-
-	ssid     = nm_access_point_get_ssid(ap);
-	freq_mhz = nm_access_point_get_frequency(ap); /* MHz */
-	stren    = nm_access_point_get_strength(ap);
-
-	const char *ssid_disp = "*hidden_network*";
-	char *ssid_utf8 = NULL;
-
-	if (ssid) {
-		ssid_utf8 = nm_utils_ssid_to_utf8(g_bytes_get_data(ssid, NULL),
-		                                 g_bytes_get_size(ssid));
-		if (ssid_utf8 && *ssid_utf8)
-			ssid_disp = ssid_utf8;
-	}
-
-	/* Convert MHz -> GHz for display */
-	double freq_ghz = freq_mhz > 0 ? (freq_mhz / 1000.0) : 0.0;
-
-	if (markup)
-		ssid_disp = markup_escape(esc, sizeof(esc), ssid_disp);
-
-	g_string_append_printf(str,
-		"Wifi\n"
-		"SSID: %s\n"
-		"Strn: %d%% | Freq: %.1f GHz\n",
-		ssid_disp, (int)stren, freq_ghz);
-
-	if (ssid_utf8)
-		g_free(ssid_utf8);
-}
-
-static void
 show(NMClient *c)
 {
 	NMAccessPoint *ap    = NULL;
 	unsigned int   state = c ? clampstate(getactive(c, NULL, &ap)) : 7;
-	GString       *tip   = c ? devinfo(c, 1) : NULL;
+	GString       *tip   = summary(c, 1);
 
 	output(&(struct Output){
 		icon_colors[state], icons_internet[state], ascii_internet[state],
-		tip ? tip->str : (c ? "No network devices" : "NetworkManager is not running"),
-		ap ? (int)nm_access_point_get_strength(ap) : NO_PERCENT,
+		tip->str, ap ? (int)nm_access_point_get_strength(ap) : NO_PERCENT,
 	});
 
-	if (tip)
-		g_string_free(tip, TRUE);
+	g_string_free(tip, TRUE);
 }
 
 struct Watch {
@@ -470,7 +358,7 @@ int
 main(int argc, char *argv[])
 {
 	static const struct Action actions[] = {
-		{ "info",        1, info,         "notify addresses, SSID and signal" },
+		{ "info",        1, info,         "notify the connection, signal and address" },
 		{ "menu",        3, menu,         "xmenu with the actions below" },
 		{ "toggle-wifi", 0, toggle_wifi,  "turn Wi-Fi on or off" },
 		{ "connect",     0, connect_wifi, "run the Wi-Fi connect script" },

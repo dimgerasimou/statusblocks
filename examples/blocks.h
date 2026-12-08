@@ -6,8 +6,8 @@
  * Persistent blocks update themselves the moment something changes, and
  * their interval is ignored:
  *
- *   time       wakes on each minute boundary
- *   date       wakes at midnight
+ *   clock      wakes on each minute boundary, or each second if its
+ *              format shows seconds
  *   battery    kernel power_supply uevents, rechecked every minute
  *   keyboard   XKB layout events
  *   volume     the sound server
@@ -41,8 +41,7 @@ const Block blocks[] = {
 	{ BLOCK("keyboard"),  0,                4,              1,      1 },
 	{ BLOCK("volume"),    0,                5,              1,      1 },
 	{ BLOCK("battery"),   0,                6,              1,      1 },
-	{ BLOCK("date"),      0,                7,              1,      1 },
-	{ BLOCK("time"),      0,                8,              1,      1 },
+	{ BLOCK("clock"),     0,                7,              1,      1 },
 	{ BLOCK("updates"),   0,                9,              1,      1 },
 	{ BLOCK("kernel"),    0,                11,             1,      0 },
 	{ BLOCK("power"),     0,                10,             1,      0 },

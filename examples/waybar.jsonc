@@ -2,7 +2,7 @@
 // and list the ones you want in modules-left/center/right, e.g.
 //
 //   "modules-right": ["custom/updates", "custom/internet", "custom/volume",
-//                     "custom/battery", "custom/date", "custom/time"]
+//                     "custom/battery", "custom/clock"]
 //
 // Persistent blocks (BLOCK_PERSIST=1) stay running and print a line on
 // every change, so they need no interval or signal. Waybar restarts one
@@ -26,7 +26,7 @@
 		"return-type": "json",
 		"restart-interval": 5,
 		"on-click": "~/.local/bin/statusblocks/volume info",
-		"on-click-middle": "~/.local/bin/statusblocks/volume equalizer",
+		"on-click-middle": "~/.local/bin/statusblocks/volume mute-mic",
 		"on-click-right": "~/.local/bin/statusblocks/volume mute",
 		"on-scroll-up": "~/.local/bin/statusblocks/volume up",
 		"on-scroll-down": "~/.local/bin/statusblocks/volume down"
@@ -71,17 +71,12 @@
 		"on-click": "~/.local/bin/statusblocks/keyboard next"
 	},
 
-	"custom/date": {
-		"exec": "BLOCK_PERSIST=1 ~/.local/bin/statusblocks/date",
+	// Or use Waybar's own clock module instead.
+	"custom/clock": {
+		"exec": "BLOCK_PERSIST=1 ~/.local/bin/statusblocks/clock",
 		"return-type": "json",
 		"restart-interval": 5,
-		"on-click": "~/.local/bin/statusblocks/date calendar"
-	},
-
-	"custom/time": {
-		"exec": "BLOCK_PERSIST=1 ~/.local/bin/statusblocks/time",
-		"return-type": "json",
-		"restart-interval": 5
+		"on-click": "~/.local/bin/statusblocks/clock calendar"
 	},
 
 	// memory does not run persistently: poll it.

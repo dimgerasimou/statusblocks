@@ -53,10 +53,9 @@ UTILS_SRC := $(SRC_DIR)/utils.c $(SRC_DIR)/gpuprofile.c $(SRC_DIR)/powerprofile.
 UTILS_OBJ := $(OBJ_DIR)/utils.o $(OBJ_DIR)/gpuprofile.o $(OBJ_DIR)/powerprofile.o
 
 # Block configuration - comment out blocks you don't need
-BLOCKS := time \
+BLOCKS := clock \
           keyboard \
           battery \
-          date \
           updates \
           kernel \
           bluetooth \
